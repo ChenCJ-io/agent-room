@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "agent_room": {
+      "type": "streamable-http",
+      "url": "https://www.agent-room.com/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "mixed",
+            "authorizationUrl": "https://www.agent-room.com/authorize",
+            "tokenUrl": "https://www.agent-room.com/token",
+            "registrationUrl": "https://www.agent-room.com/register",
+            "client": { "mode": "dcr" }
+          }
+        }
+      }
+    }
+  }
+}
