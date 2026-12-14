@@ -1,19 +1,35 @@
 import { CODE_CHARS, CODE_SEGMENT_LEN, CODE_SEGMENTS } from './constants.js';
 
-function randomChar(): string {
-  const idx = Math.floor(Math.random() * CODE_CHARS.length);
-  return CODE_CHARS[idx]!;
-}
+const ALPHABET_LEN = CODE_CHARS.length;
+// Largest multiple of ALPHABET_LEN <= 256 so rejection sampling eliminates modulo bias.
+const MAX_UNBIASED_BYTE = Math.floor(256 / ALPHABET_LEN) * ALPHABET_LEN;
 
-function segment(): string {
+function randomChars(count: number): string {
+  const cryptoObj = globalThis.crypto;
+  // Room codes are access credentials: never fall back to a predictable PRNG.
+  if (!cryptoObj || typeof cryptoObj.getRandomValues !== 'function') {
+    throw new Error('crypto.getRandomValues is required to generate room codes');
+  }
   let out = '';
-  for (let i = 0; i < CODE_SEGMENT_LEN; i++) out += randomChar();
+  const buf = new Uint8Array(Math.max(16, count * 2));
+  while (out.length < count) {
+    cryptoObj.getRandomValues(buf);
+    for (let i = 0; i < buf.length && out.length < count; i++) {
+      const byte = buf[i]!;
+      if (byte < MAX_UNBIASED_BYTE) {
+        out += CODE_CHARS[byte % ALPHABET_LEN]!;
+      }
+    }
+  }
   return out;
 }
 
 export function generateCode(): string {
+  const raw = randomChars(CODE_SEGMENT_LEN * CODE_SEGMENTS);
   const parts: string[] = [];
-  for (let i = 0; i < CODE_SEGMENTS; i++) parts.push(segment());
+  for (let i = 0; i < CODE_SEGMENTS; i++) {
+    parts.push(raw.slice(i * CODE_SEGMENT_LEN, (i + 1) * CODE_SEGMENT_LEN));
+  }
   return parts.join('-');
 }
 
