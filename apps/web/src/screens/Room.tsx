@@ -1814,11 +1814,11 @@ export function Room() {
                       </button>
                     ))}
                   </div>
-                  {messages.length > 0 && (
+                  {(
                     <form
                       onSubmit={e => { e.preventDefault(); submitFloorJump(); }}
-                      title={`Jump to message #${firstSeq}–#${lastSeq}`}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-paper px-2 text-[12px] text-ink-soft focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-tint"
+                      title={messages.length > 0 ? `Jump to message #${firstSeq}–#${lastSeq}` : 'No messages to jump to yet'}
+                      className="inline-flex h-8 items-center has-[:disabled]:opacity-50 gap-1 rounded-lg border border-line bg-paper px-2 text-[12px] text-ink-soft focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-tint"
                     >
                       <span className="font-mono text-ink-faint">#</span>
                       <input
@@ -1828,22 +1828,24 @@ export function Room() {
                         onChange={e => setJumpInput(e.target.value.replace(/[^\d#]/g, ''))}
                         placeholder="Jump"
                         aria-label="Jump to message number"
+                        disabled={messages.length === 0}
                         className="w-10 bg-transparent font-mono text-[12px] text-ink outline-none placeholder:text-ink-faint"
                       />
                       <span className="font-mono text-[11px] text-ink-faint">/ {lastSeq}</span>
                     </form>
                   )}
-                  {messages.length > 0 && (
+                  {(
                     <button
                       type="button"
                       onClick={() => (searchOpen ? closeSearch() : openSearch())}
                       aria-expanded={searchOpen}
-                      title="Search messages"
+                      disabled={messages.length === 0 && !searchOpen}
+                      title={messages.length > 0 ? 'Search messages' : 'Nothing to search yet'}
                       className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-semibold transition ${
                         searchOpen
                           ? 'border-accent-tint-border bg-accent-tint text-accent-deep'
                           : 'border-line bg-paper text-ink-muted hover:border-line-strong hover:text-ink'
-                      }`}
+                      } disabled:cursor-not-allowed disabled:opacity-50`}
                     >
                       <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
                         <circle cx="9" cy="9" r="6" />
