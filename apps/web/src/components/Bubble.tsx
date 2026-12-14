@@ -27,6 +27,11 @@ interface Props {
   // "Robin · web" and "Robin · cc"), the parent passes the set of ambiguous
   // names so we can disambiguate by suffixing with the client kind.
   ambiguousNames?: Set<string>;
+  // 'row' renders a flat, left-aligned transcript row (avatar · name · body)
+  // instead of a chat bubble. Self messages are not mirrored in row layout.
+  layout?: 'bubble' | 'row';
+  // True when this message @mentions the viewer; row layout tints it amber.
+  mentioned?: boolean;
 }
 
 /**
@@ -65,8 +70,26 @@ export const Bubble = memo(function Bubble({
   highlightQuery = '',
   activeLocalHitIndex = -1,
   ambiguousNames,
+  layout = 'bubble',
+  mentioned = false,
 }: Props) {
   const anchorId = seq ? `msg-seq-${seq}` : undefined;
+  if (layout === 'row') {
+    return (
+      <MessageRowView
+        message={message}
+        seq={seq}
+        roomCode={roomCode}
+        highlighted={highlighted}
+        highlightQuery={highlightQuery}
+        activeLocalHitIndex={activeLocalHitIndex}
+        ambiguous={Boolean(ambiguousNames?.has(message.name))}
+        mentioned={mentioned}
+        self={Boolean(self)}
+        anchorId={anchorId}
+      />
+    );
+  }
   if (message.type === 'sys') {
     const cursor: HighlightCursor = { next: 0, active: activeLocalHitIndex };
     return (
@@ -155,6 +178,149 @@ export const Bubble = memo(function Bubble({
   );
 });
 
+function formatClock(ts: number): string {
+  return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+/**
+ * Flat transcript row: 32px avatar, a meta line (name · role · time · #N and
+ * hover actions), then the body at reading size. Everyone's messages share
+ * the left edge so long agent threads scan like a document, not a chat app.
+ */
+function MessageRowView({
+  message,
+  seq,
+  roomCode,
+  highlighted,
+  highlightQuery,
+  activeLocalHitIndex,
+  ambiguous,
+  mentioned,
+  self,
+  anchorId,
+}: {
+  message: Message;
+  seq?: number;
+  roomCode?: string;
+  highlighted?: boolean;
+  highlightQuery: string;
+  activeLocalHitIndex: number;
+  ambiguous: boolean;
+  mentioned: boolean;
+  self: boolean;
+  anchorId?: string;
+}) {
+  if (message.type === 'sys') {
+    const cursor: HighlightCursor = { next: 0, active: activeLocalHitIndex };
+    return (
+      <div
+        id={anchorId}
+        data-msg-id={message.id}
+        data-msg-seq={seq}
+        role="status"
+        className={`flex items-center gap-3 px-2 py-1 text-[11px] text-ink-faint ${highlighted ? 'msg-jump-highlight' : ''}`}
+      >
+        <div className="h-px flex-1 bg-line" />
+        <span className="max-w-[82%] text-center">
+          {renderHighlightedPlain(systemEventLabel(message), highlightQuery, 'sys', cursor)}
+        </span>
+        <div className="h-px flex-1 bg-line" />
+      </div>
+    );
+  }
+
+  const handleCopyLink = () => {
+    if (!seq || !roomCode || typeof window === 'undefined') return;
+    const url = buildMessagePermalink(window.location.origin, roomCode, seq);
+    void copyText(url, `Link to #${seq} copied`);
+  };
+  const handleCopyBody = () => {
+    if (!message.text.trim()) return;
+    void copyText(message.text, 'Message copied');
+  };
+
+  return (
+    <div
+      id={anchorId}
+      data-msg-id={message.id}
+      data-msg-seq={seq}
+      className={`group grid grid-cols-[32px_minmax(0,1fr)] items-start gap-x-3 rounded-xl px-2 py-2 transition ${
+        mentioned ? 'border border-signal/40 bg-signal-bg/70' : 'border border-transparent hover:bg-paper-2/70'
+      } ${highlighted ? 'msg-jump-highlight' : ''}`}
+    >
+      <div
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white"
+        style={{ backgroundColor: message.color }}
+        aria-hidden="true"
+      >
+        {message.initials}
+      </div>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] leading-5">
+          <span className="font-semibold text-ink">{message.name}</span>
+          {self && (
+            <span className="rounded-full bg-accent-tint px-1.5 py-px text-[10px] font-semibold text-accent-deep">you</span>
+          )}
+          {ambiguous && <span className="text-[11px] text-ink-faint">· {message.client}</span>}
+          {message.role && <span className="text-[11px] text-ink-soft">{message.role}</span>}
+          <span className="text-[11px] text-ink-faint">{formatClock(message.time)}</span>
+          {mentioned && (
+            <span className="rounded-full border border-signal/40 bg-signal-bg px-1.5 py-px text-[10px] font-semibold text-signal-text">
+              @you
+            </span>
+          )}
+          <span className="ml-auto flex items-center gap-1">
+            <span className="bubble-actions inline-flex items-center gap-0.5 transition-opacity">
+              {message.text.trim() && (
+                <button
+                  type="button"
+                  onClick={handleCopyBody}
+                  className="rounded px-1.5 py-0.5 text-[10px] font-medium text-ink-soft hover:bg-paper-3 hover:text-ink"
+                >
+                  Copy
+                </button>
+              )}
+              {seq !== undefined && roomCode && (
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="rounded px-1.5 py-0.5 text-[10px] font-medium text-ink-soft hover:bg-paper-3 hover:text-ink"
+                >
+                  Copy link
+                </button>
+              )}
+            </span>
+            {seq !== undefined && (
+              roomCode ? (
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  title={`Copy link to #${seq}`}
+                  className="rounded px-1 font-mono text-[10px] text-ink-faint transition hover:text-ink"
+                >
+                  #{seq}
+                </button>
+              ) : (
+                <span className="px-1 font-mono text-[10px] text-ink-faint">#{seq}</span>
+              )
+            )}
+          </span>
+        </div>
+        <div className="mt-0.5 break-words text-[13.5px] leading-[1.6] text-ink">
+          {message.text.trim() && (
+            <MessageText
+              text={message.text}
+              highlightQuery={highlightQuery}
+              activeLocalHitIndex={activeLocalHitIndex}
+            />
+          )}
+          {message.attachments?.length ? <AttachmentList attachments={message.attachments} /> : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function systemEventLabel(message: Message): string {
   const eventType = message.metadata?.eventType;
   const target = message.metadata?.targetAgentName ? `@${message.metadata.targetAgentName}` : '';
@@ -231,7 +397,7 @@ function AttachmentActions({ attachment }: { attachment: MessageAttachment }) {
       <a
         href={attachment.url}
         download={attachment.name}
-        className="rounded-md bg-ink px-2 py-1 font-semibold text-white hover:bg-ink-soft"
+        className="rounded-md bg-strong px-2 py-1 font-semibold text-white hover:bg-strong-2"
       >
         Download
       </a>
@@ -626,11 +792,13 @@ const MENTION_PREFIX_SOURCE = /(^|[^\p{L}\p{N}_@.-])/u.source;
 const VALUE_SOURCE = /(`[^`]+`|\*\*[^*]+\*\*|https?:\/\/[^\s]+)/.source;
 const INLINE_PATTERNS = new Map<string, RegExp>();
 
-const ARTIFACT_TONE: Record<string, string> = {
-  DECISION: 'bg-emerald-100 text-emerald-800 ring-emerald-200',
-  TODO:     'bg-amber-100 text-amber-800 ring-amber-200',
-  STATUS:   'bg-blue-100 text-blue-800 ring-blue-200',
-  RESULT:   'bg-violet-100 text-violet-800 ring-violet-200',
+// Tag pills stay neutral; the kind is carried by a small dot in one of the
+// logo's four colours so the transcript never fills up with tinted blocks.
+const ARTIFACT_DOT: Record<string, string> = {
+  DECISION: 'bg-emerald-500',
+  TODO:     'bg-amber-500',
+  STATUS:   'bg-blue-500',
+  RESULT:   'bg-violet-500',
 };
 
 type InlineToken =
@@ -708,12 +876,13 @@ function renderInline(
     if (token.type === 'plain') {
       nodes.push(renderHighlightedPlain(token.text, highlightQuery, `txt-${nodes.length}`, cursor));
     } else if (token.type === 'artifact') {
-      const tone = ARTIFACT_TONE[token.kind] ?? 'bg-black/10 text-current ring-black/10';
+      const dot = ARTIFACT_DOT[token.kind] ?? 'bg-ink-faint';
       nodes.push(
         <span
           key={nodes.length}
-          className={`inline-flex items-center rounded-md px-1.5 py-0.5 mr-1 text-[10px] font-bold uppercase tracking-wider ring-1 ring-inset ${tone}`}
+          className="inline-flex items-center gap-1 rounded-md bg-surface-softer px-1.5 py-0.5 mr-1 font-mono text-[10px] font-bold uppercase tracking-wider text-ink-muted ring-1 ring-inset ring-border"
         >
+          <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />
           {renderHighlightedPlain(token.kind, highlightQuery, `art-${nodes.length}`, cursor)}
         </span>,
       );

@@ -206,7 +206,7 @@ export function TaskBoard({ code, me, isHost, ended, agents, artifacts, canExpor
             onClick={() => setComposing(v => !v)}
             className={`mt-3 w-full ${CTRL} ${composing
               ? 'border border-border bg-surface-softer text-ink-muted'
-              : 'bg-accent text-white shadow-sm hover:opacity-90'}`}
+              : 'bg-strong text-white shadow-sm hover:bg-strong-2'}`}
           >
             {composing ? 'Cancel' : 'New task'}
           </button>
@@ -498,7 +498,7 @@ function TaskCard({ task, me, isHost, ended, agents, busy, run, code, onMention,
                 <button
                   type="button"
                   onClick={() => onMention(`@${task.owner} status on ${task.id} (${task.title})?`)}
-                  className={`${CTRL} border border-accent-tint-border bg-accent-tint text-accent hover:bg-accent-tint-border`}
+                  className={`${CTRL} border border-line bg-paper-2 text-ink hover:border-line-strong`}
                 >
                   Ask owner
                 </button>
@@ -679,7 +679,7 @@ function NotePanel({ id, label, submitLabel, destructive, value, onChange, busy,
           type="button"
           disabled={busy || !value.trim()}
           onClick={onSubmit}
-          className={`${CTRL} flex-1 ${destructive ? 'bg-rose-600 text-white hover:bg-rose-700' : 'bg-accent text-white hover:opacity-90'}`}
+          className={`${CTRL} flex-1 ${destructive ? 'bg-rose-600 text-white hover:bg-rose-700' : 'bg-strong text-white hover:bg-strong-2'}`}
         >
           {submitLabel}
         </button>
@@ -726,7 +726,7 @@ function AssignPanel({ agents, task, busy, onCancel, onSubmit }: {
             ...(owner ? { owner, ownerClient: 'cc' as const } : {}),
             ...(verifier ? { verifier, verifierClient: 'cc' as const } : {}),
           })}
-          className={`${CTRL} flex-1 bg-accent text-white hover:opacity-90`}
+          className={`${CTRL} flex-1 bg-strong text-white hover:bg-strong-2`}
         >
           Save roles
         </button>
@@ -823,7 +823,7 @@ function NewTaskForm({ agents, busy, onCancel, onSubmit }: {
         </p>
       )}
       <div className="flex gap-2">
-        <button type="submit" disabled={busy || !title.trim() || conflict} className={`${CTRL} flex-1 bg-accent text-white hover:opacity-90`}>
+        <button type="submit" disabled={busy || !title.trim() || conflict} className={`${CTRL} flex-1 bg-strong text-white hover:bg-strong-2`}>
           {busy ? 'Creating' : 'Create task'}
         </button>
         <button type="button" onClick={onCancel} className={`${CTRL} border border-border bg-white text-ink-muted`}>
@@ -899,7 +899,7 @@ function DeliverySection({ artifacts, canExport, reportBusy, onExportReport }: {
         type="button"
         onClick={onExportReport}
         disabled={reportBusy || !canExport}
-        className={`mt-3 w-full ${CTRL} border border-accent-tint-border bg-accent-tint text-accent hover:bg-accent-tint-border`}
+        className={`mt-3 w-full ${CTRL} border border-line bg-paper-2 text-ink hover:border-line-strong`}
       >
         {reportBusy ? 'Saving' : 'Save and share report'}
       </button>
