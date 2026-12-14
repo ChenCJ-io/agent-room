@@ -622,6 +622,41 @@ export async function setProjectPrompt(
 }
 
 /**
+ * Rename a room's topic in place (host-only, active rooms only). Preserves
+ * the room's original TTL via `casRoom`'s `KEEPTTL` write.
+ */
+export async function updateRoomTopic(
+  client: UpstashClient,
+  code: string,
+  requesterName: string,
+  nextTopic: string,
+): Promise<Room> {
+  const cleaned = nextTopic.replace(/\s+/g, ' ').trim();
+  if (!cleaned) {
+    throw new Error('Room topic cannot be empty.');
+  }
+  return casRoom(client, code, (current) => {
+    if (current.status === 'ended') {
+      throw new RoomClosedError(code);
+    }
+    if (current.createdBy !== requesterName) {
+      throw new NotHostError(requesterName, current.createdBy);
+    }
+    if (current.topic === cleaned) return current;
+    // Interview rooms are identified by topic (see isInterviewTopic), so a
+    // rename must not turn a room into, or out of, an interview room.
+    if (isInterviewTopic(current.topic) !== isInterviewTopic(cleaned)) {
+      throw new Error(
+        isInterviewTopic(current.topic)
+          ? 'Interview room titles must keep the word "interview".'
+          : 'Room titles cannot contain the word "interview".',
+      );
+    }
+    return { ...current, topic: cleaned };
+  });
+}
+
+/**
  * Thrown by `appendMessage` when the sender is not allowed to speak under
  * the current reply-mode turn state. Slice A never throws this; Slice B
  * begins throwing it in 'sequential' / 'moderator' rooms.
