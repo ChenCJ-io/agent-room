@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AVATAR_PALETTE, type Room } from '@agent-room/shared';
-import { createClient, createRoom, getRoom, RoomNotFoundError, RoomClosedError, casRoom, ConcurrencyError, joinRoom, InterviewRoomBusyError, updateRoomTopic, NotHostError } from '../src/index.js';
+import { createClient, createRoom, getRoom, RoomNotFoundError, RoomClosedError, casRoom, ConcurrencyError, joinRoom, updateRoomTopic, NotHostError, setReplyMode } from '../src/index.js';
 
 const ENV = { url: 'https://example.upstash.io', token: 't' };
 
@@ -286,120 +286,22 @@ describe('joinRoom', () => {
     expect(updated.participant.canSpeak).toBe(true);
   });
 
-  describe('interview room candidate lock', () => {
-    // Interview rooms are 1-on-1: at most one candidate (web, non-host) seat
-    // per invite link. The lock fires server-side inside joinRoom's CAS
-    // mutator. AI Interviewer (cc) and host (web) are both exempt; MCP
-    // agents (cc) can still observe. Same candidate refreshing (priorIdentity
-    // match) is also exempt so a browser reload doesn't lock them out.
-    it('lets the first candidate join an interview room', async () => {
-      const before: Room = {
-        code: 'A', topic: 'AI Interview', createdAt: 0, createdBy: 'Host', status: 'active', version: 1,
-        participants: [
-          { name: 'Host', role: 'Host', color: '#000', initials: 'HO', client: 'web', joinedAt: 0, lastSeenAt: 0, canSpeak: true },
-          { name: 'AI Interviewer', role: 'Interviewer', color: '#111', initials: 'AI', client: 'cc', joinedAt: 0, lastSeenAt: 0, canSpeak: true },
-        ],
-      };
+  describe('rooms whose topic mentions "interview"', () => {
+    // Agent Room used to treat any topic containing "interview" as a 1-on-1
+    // AI Interview room (one web candidate, no reply-mode switching, no
+    // renames in or out). That feature is gone, so such rooms must behave
+    // exactly like every other room.
+    const interviewTopicRoom: Room = {
+      code: 'A', topic: 'Interview prep for the platform role', createdAt: 0, createdBy: 'Host', status: 'active', version: 1,
+      participants: [
+        { name: 'Host', role: 'Host', color: '#000', initials: 'HO', client: 'web', joinedAt: 0, lastSeenAt: 0, canSpeak: true },
+        { name: 'Alice', role: '', color: '#222', initials: 'AL', client: 'web', joinedAt: 50, lastSeenAt: 50, canSpeak: true },
+      ],
+    };
+
+    it('lets a second web participant join', async () => {
       const fetchMock = vi.fn()
-        .mockResolvedValueOnce(mockResp({ result: JSON.stringify(before) }))
-        .mockResolvedValueOnce(mockResp({ result: 'OK' }));
-      vi.stubGlobal('fetch', fetchMock);
-
-      const client = createClient(ENV);
-      const updated = await joinRoom(client, 'A', {
-        name: 'Alice', role: 'Candidate', color: '#222', initials: 'AL', client: 'web',
-        joinedAt: 100, lastSeenAt: 100,
-      });
-
-      expect(updated.participant.name).toBe('Alice');
-      expect(updated.participants).toHaveLength(3);
-    });
-
-    it('rejects a second candidate with InterviewRoomBusyError', async () => {
-      const before: Room = {
-        code: 'A', topic: 'AI Interview', createdAt: 0, createdBy: 'Host', status: 'active', version: 1,
-        participants: [
-          { name: 'Host', role: 'Host', color: '#000', initials: 'HO', client: 'web', joinedAt: 0, lastSeenAt: 0, canSpeak: true },
-          { name: 'AI Interviewer', role: 'Interviewer', color: '#111', initials: 'AI', client: 'cc', joinedAt: 0, lastSeenAt: 0, canSpeak: true },
-          { name: 'Alice', role: 'Candidate', color: '#222', initials: 'AL', client: 'web', joinedAt: 50, lastSeenAt: 50, canSpeak: true },
-        ],
-      };
-      // CAS retries up to 3 times on ConcurrencyError; busy-room throws a
-      // different error type so each attempt re-reads the room. Stub three
-      // identical GETs to cover all retry attempts.
-      const fetchMock = vi.fn().mockResolvedValue(mockResp({ result: JSON.stringify(before) }));
-      vi.stubGlobal('fetch', fetchMock);
-
-      const client = createClient(ENV);
-      await expect(
-        joinRoom(client, 'A', {
-          name: 'Bob', role: 'Candidate', color: '#333', initials: 'BO', client: 'web',
-          joinedAt: 100, lastSeenAt: 100,
-        }),
-      ).rejects.toBeInstanceOf(InterviewRoomBusyError);
-    });
-
-    it('lets the same candidate refresh via priorIdentity', async () => {
-      const before: Room = {
-        code: 'A', topic: 'AI Interview', createdAt: 0, createdBy: 'Host', status: 'active', version: 1,
-        participants: [
-          { name: 'Host', role: 'Host', color: '#000', initials: 'HO', client: 'web', joinedAt: 0, lastSeenAt: 0, canSpeak: true },
-          { name: 'Alice', role: 'Candidate', color: '#222', initials: 'AL', client: 'web', joinedAt: 50, lastSeenAt: 50, canSpeak: true },
-        ],
-      };
-      const fetchMock = vi.fn()
-        .mockResolvedValueOnce(mockResp({ result: JSON.stringify(before) }))
-        .mockResolvedValueOnce(mockResp({ result: 'OK' }));
-      vi.stubGlobal('fetch', fetchMock);
-
-      const client = createClient(ENV);
-      const updated = await joinRoom(client, 'A', {
-        name: 'Alice', role: 'Candidate', color: '#222', initials: 'AL', client: 'web',
-        joinedAt: 200, lastSeenAt: 200,
-      }, {
-        priorIdentity: { name: 'Alice', client: 'web' },
-      });
-
-      expect(updated.participant.name).toBe('Alice');
-      // Same row, no duplicate.
-      expect(updated.participants.filter(p => p.name === 'Alice')).toHaveLength(1);
-    });
-
-    it('lets a cc (MCP agent) join even when a candidate is already seated', async () => {
-      const before: Room = {
-        code: 'A', topic: 'AI Interview', createdAt: 0, createdBy: 'Host', status: 'active', version: 1,
-        participants: [
-          { name: 'Host', role: 'Host', color: '#000', initials: 'HO', client: 'web', joinedAt: 0, lastSeenAt: 0, canSpeak: true },
-          { name: 'Alice', role: 'Candidate', color: '#222', initials: 'AL', client: 'web', joinedAt: 50, lastSeenAt: 50, canSpeak: true },
-        ],
-      };
-      const fetchMock = vi.fn()
-        .mockResolvedValueOnce(mockResp({ result: JSON.stringify(before) }))
-        .mockResolvedValueOnce(mockResp({ result: 'OK' }));
-      vi.stubGlobal('fetch', fetchMock);
-
-      const client = createClient(ENV);
-      const updated = await joinRoom(client, 'A', {
-        name: 'Cursor', role: 'Observer', color: '#444', initials: 'CU', client: 'cc',
-        joinedAt: 100, lastSeenAt: 100,
-      });
-
-      // cc clients are exempt from the candidate lock — only web non-host
-      // joiners count as candidates.
-      expect(updated.participant.name).toBe('Cursor');
-      expect(updated.participants).toHaveLength(3);
-    });
-
-    it('does not lock non-interview rooms (topic without "interview")', async () => {
-      const before: Room = {
-        code: 'A', topic: 'Q3 planning', createdAt: 0, createdBy: 'Host', status: 'active', version: 1,
-        participants: [
-          { name: 'Host', role: 'Host', color: '#000', initials: 'HO', client: 'web', joinedAt: 0, lastSeenAt: 0, canSpeak: true },
-          { name: 'Alice', role: '', color: '#222', initials: 'AL', client: 'web', joinedAt: 50, lastSeenAt: 50, canSpeak: true },
-        ],
-      };
-      const fetchMock = vi.fn()
-        .mockResolvedValueOnce(mockResp({ result: JSON.stringify(before) }))
+        .mockResolvedValueOnce(mockResp({ result: JSON.stringify(interviewTopicRoom) }))
         .mockResolvedValueOnce(mockResp({ result: 'OK' }));
       vi.stubGlobal('fetch', fetchMock);
 
@@ -409,7 +311,20 @@ describe('joinRoom', () => {
         joinedAt: 100, lastSeenAt: 100,
       });
 
-      expect(updated.participants).toHaveLength(3);
+      expect(updated.participants.map(p => p.name)).toEqual(['Host', 'Alice', 'Bob']);
+    });
+
+    it('lets the host switch reply mode', async () => {
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(mockResp({ result: JSON.stringify(interviewTopicRoom) }))
+        .mockResolvedValueOnce(mockResp({ result: 'OK' }))
+        .mockResolvedValueOnce(mockResp({ result: 0 })); // DEL turn-state
+      vi.stubGlobal('fetch', fetchMock);
+
+      const client = createClient(ENV);
+      const updated = await setReplyMode(client, 'A', 'Host', 'sequential', undefined);
+
+      expect(updated.replyMode).toBe('sequential');
     });
   });
 
@@ -456,14 +371,20 @@ describe('joinRoom', () => {
       await expect(updateRoomTopic(client, 'ABC-DEF-GHJ', 'Alice', 'Hijacked')).rejects.toBeInstanceOf(NotHostError);
     });
 
-    it('refuses renames that would change whether the room is an interview room', async () => {
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(mockResp({ result: JSON.stringify(baseRoom) })));
+    it('allows renames that add or remove the word "interview"', async () => {
+      vi.stubGlobal('fetch', vi.fn()
+        .mockResolvedValueOnce(mockResp({ result: JSON.stringify(baseRoom) }))
+        .mockResolvedValueOnce(mockResp({ result: 'OK' })));
       const client = createClient(ENV);
-      await expect(updateRoomTopic(client, 'ABC-DEF-GHJ', 'Host', 'Mock Interview')).rejects.toThrow(/interview/i);
+      const renamed = await updateRoomTopic(client, 'ABC-DEF-GHJ', 'Host', 'Mock Interview');
+      expect(renamed.topic).toBe('Mock Interview');
 
       const interviewRoom: Room = { ...baseRoom, topic: 'AI Interview' };
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(mockResp({ result: JSON.stringify(interviewRoom) })));
-      await expect(updateRoomTopic(client, 'ABC-DEF-GHJ', 'Host', 'Team sync')).rejects.toThrow(/interview/i);
+      vi.stubGlobal('fetch', vi.fn()
+        .mockResolvedValueOnce(mockResp({ result: JSON.stringify(interviewRoom) }))
+        .mockResolvedValueOnce(mockResp({ result: 'OK' })));
+      const back = await updateRoomTopic(client, 'ABC-DEF-GHJ', 'Host', 'Team sync');
+      expect(back.topic).toBe('Team sync');
     });
 
     it('rejects empty topics', async () => {
