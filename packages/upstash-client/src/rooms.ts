@@ -139,32 +139,6 @@ export class HostNameTakenError extends Error {
   }
 }
 
-// Thrown when a second candidate tries to join an interview room that is
-// already in use. Interview rooms are 1-on-1 by design: host (web) + AI
-// Interviewer (cc) + at most one candidate (web). The invite link is the
-// candidate's exclusive seat — share a fresh room for each interview.
-export class InterviewRoomBusyError extends Error {
-  constructor(_code: string) {
-    super(`This interview is already in progress. Please ask the host for a fresh invite link.`);
-    this.name = 'InterviewRoomBusyError';
-  }
-}
-
-// Interview rooms are identified by topic substring (set at createRoom time
-// to "AI Interview"). Kept as a function rather than a regex to mirror the
-// existing convention already in Join.tsx / Room.tsx / Report.tsx.
-function isInterviewTopic(topic: string): boolean {
-  return topic.toLowerCase().includes('interview');
-}
-
-// A candidate seat is "web client + not the host". The AI Interviewer joins
-// as client='cc' so it never counts as a candidate, and the host's own row
-// is excluded by name (createdBy). MCP-driven agents (Cursor, Codex, etc.)
-// are also client='cc' so they can still observe an interview room.
-function isCandidateSeat(p: Participant, createdBy: string): boolean {
-  return p.client === 'web' && p.name !== createdBy;
-}
-
 // Identity is (name, client). Same name + same client from the same logical
 // session is idempotent (browser refresh / agent reconnect just refreshes
 // presence). Two important rules layered on top:
@@ -285,23 +259,6 @@ export async function joinRoom(
     );
     // Host claim: exact/case-insensitive createdBy match, or signed-in room owner.
     const isClaimingHost = isOwnerReclaim || namesEqualIgnoreCase(participant.name, current.createdBy);
-
-    // Interview rooms are 1-on-1 by design: at most one candidate (web,
-    // non-host) seat per invite link. Reject a second candidate before
-    // we touch the participants list. Host re-joins (covered above by
-    // verifyHostKey) and cc agents (AI Interviewer, MCP observers) are
-    // not gated here. priorIdentity lets the SAME candidate refresh.
-    if (
-      isInterviewTopic(current.topic)
-      && !isClaimingHost
-      && isCandidateSeat(participant, current.createdBy)
-    ) {
-      const existingCandidates = current.participants.filter(p => isCandidateSeat(p, current.createdBy));
-      const isReturningSelf = existingCandidates.some(p => isPriorIdentity(p, options.priorIdentity));
-      if (existingCandidates.length > 0 && !isReturningSelf) {
-        throw new InterviewRoomBusyError(current.code);
-      }
-    }
 
     if (isClaimingHost) {
       // The host slot is gated by hostKey/ownerId, but the verification is
@@ -515,9 +472,7 @@ export function findSpeaker(
   return p;
 }
 
-// Set or clear reply-mode coordination on a room. Host-only. AI Interview
-// rooms (topic includes "interview") are rejected — they have their own
-// 1-on-1 flow that is incompatible with multi-agent turn-taking. Switching
+// Set or clear reply-mode coordination on a room. Host-only. Switching
 // modes mid-conversation is supported; Slice B will additionally clear any
 // in-flight turn state on switch (lazy-cleared on next listen/send).
 //
@@ -538,17 +493,6 @@ export class InvalidModeConfigError extends Error {
   }
 }
 
-export class ModeNotSupportedError extends Error {
-  constructor(reason: string) {
-    super(reason);
-    this.name = 'ModeNotSupportedError';
-  }
-}
-
-function isInterviewTopicValue(topic: string): boolean {
-  return topic.toLowerCase().includes('interview');
-}
-
 export async function setReplyMode(
   client: UpstashClient,
   code: string,
@@ -559,11 +503,6 @@ export async function setReplyMode(
   const updated = await casRoom(client, code, (current) => {
     if (current.createdBy !== requesterName) {
       throw new NotHostError(requesterName, current.createdBy);
-    }
-    if (isInterviewTopicValue(current.topic)) {
-      throw new ModeNotSupportedError(
-        'AI Interview rooms run a fixed 1-on-1 flow and do not support reply-mode switching.',
-      );
     }
     if (mode === 'moderator') {
       if (!config?.moderatorAgentName || !config?.moderatorAgentClient) {
@@ -643,15 +582,6 @@ export async function updateRoomTopic(
       throw new NotHostError(requesterName, current.createdBy);
     }
     if (current.topic === cleaned) return current;
-    // Interview rooms are identified by topic (see isInterviewTopic), so a
-    // rename must not turn a room into, or out of, an interview room.
-    if (isInterviewTopic(current.topic) !== isInterviewTopic(cleaned)) {
-      throw new Error(
-        isInterviewTopic(current.topic)
-          ? 'Interview room titles must keep the word "interview".'
-          : 'Room titles cannot contain the word "interview".',
-      );
-    }
     return { ...current, topic: cleaned };
   });
 }

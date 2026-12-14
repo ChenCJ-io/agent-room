@@ -248,10 +248,7 @@ export interface Room {
   // who only knows the room code.
   hostKeyHash?: string;
   // Reply-mode coordination. Optional + undefined-means-'open' so rooms
-  // created before this field existed continue to work. AI Interview rooms
-  // (topic includes "interview") ignore replyMode entirely — see
-  // isInterviewTopic() in upstash-client/rooms.ts; mode changes are
-  // server-rejected on interview rooms.
+  // created before this field existed continue to work.
   replyMode?: ReplyMode;
   modeConfig?: ReplyModeConfig;
   // Host-editable "project prompt": the room-as-project's standing background
