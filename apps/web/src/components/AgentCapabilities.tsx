@@ -9,8 +9,11 @@ export function AgentCapabilities({ participant }: { participant: Participant })
   if (participant.client !== 'cc') return null;
   const report = currentCapabilities(participant);
   return (
-    <details className="mt-1 text-[11px] text-ink-faint">
-      <summary className="cursor-pointer">Capabilities: {report ? 'agent-declared' : 'unknown'}</summary>
+    <details className="group/cap mt-1 text-[11px] text-ink-faint">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded hover:text-ink-soft [&::-webkit-details-marker]:hidden">
+        <svg className="h-2.5 w-2.5 transition group-open/cap:rotate-90" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M3 1.5 7 5 3 8.5z" /></svg>
+        Capabilities: {report ? 'agent-declared' : 'unknown'}
+      </summary>
       {report ? (
         <div className="mt-1 space-y-0.5 break-words">
           {report.workspaceId && <div>Workspace: {report.workspaceId}</div>}

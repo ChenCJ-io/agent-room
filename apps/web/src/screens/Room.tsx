@@ -1657,7 +1657,7 @@ export function Room() {
                   return (
                     <div
                       key={`${p.name}-${p.client}`}
-                      className={`relative flex flex-wrap items-center gap-2 rounded-lg border px-1.5 py-1.5 transition ${rowFade} ${thinking ? 'agent-fx-thinking' : ''} ${isMuted ? 'border-amber-300 bg-amber-50/60' : 'border-transparent hover:bg-paper-2'}`}
+                      className={`relative flex items-start gap-2.5 rounded-lg border px-2 py-2 transition ${rowFade} ${thinking ? 'agent-fx-thinking' : ''} ${isMuted ? 'border-amber-300 bg-amber-50/60' : 'border-transparent hover:bg-paper-2'}`}
                     >
                       <span
                         key={reaction?.key ?? 'still'}
@@ -1668,80 +1668,77 @@ export function Room() {
                       </span>
                       {working && !thinking && <span className="agent-fx-work" aria-hidden="true" />}
                       <div className="min-w-0 flex-1">
-                        <div className="text-[13px] font-semibold text-ink truncate flex items-center gap-1 flex-wrap">
-                          {p.name}
-                          {p.name === room.createdBy && <span className="text-[9px] font-bold uppercase tracking-wide text-ink-soft bg-paper-3 px-1.5 py-0.5 rounded">host</span>}
-                          {isMuted && <span className="text-[10px] font-semibold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">muted</span>}
+                        {/* Line 1: name + badges on the left, host controls on the right. */}
+                        <div className="flex items-center gap-2">
+                          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                            <span className="truncate text-[13px] font-semibold text-ink">{p.name}</span>
+                            {p.name === room.createdBy && <span className="shrink-0 rounded bg-paper-3 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-ink-soft">host</span>}
+                            {isMuted && <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">muted</span>}
+                          </div>
+                          {/* Host controls stay visible (not hover-only) so remove/mute are discoverable. */}
+                          {(canAsk || canMuteToggle || canKick) && (
+                            <div className="flex shrink-0 items-center gap-1">
+                              {canAsk && (
+                                <button
+                                  onClick={() => { void handleAskAgent(p); }}
+                                  title={`Ask ${p.name}`}
+                                  aria-label={`Ask ${p.name}`}
+                                  disabled={modeBusy}
+                                  className="flex h-9 min-w-9 sm:h-6 sm:min-w-6 items-center justify-center rounded-md border border-accent-tint-border bg-accent-tint px-2 text-[12px] sm:text-[11px] text-accent-deep hover:!bg-accent-tint hover:!border-accent font-semibold transition active:scale-[0.98] disabled:opacity-60"
+                                >
+                                  Ask
+                                </button>
+                              )}
+                              {canMuteToggle && (
+                                <button
+                                  onClick={() => handleToggleMute({ name: p.name, client: p.client, canSpeak: p.canSpeak })}
+                                  title={isMuted ? `Unmute ${p.name}` : `Mute ${p.name}`}
+                                  aria-label={isMuted ? `Unmute ${p.name}` : `Mute ${p.name}`}
+                                  className={`flex h-9 w-9 sm:h-6 sm:w-6 items-center justify-center rounded-md border text-[11px] transition active:scale-[0.98] ${isMuted
+                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                    : 'border-line bg-paper text-ink-soft hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700'}`}
+                                >
+                                  {/* Speaker glyph: solid when can speak, slashed when muted. */}
+                                  {isMuted ? (
+                                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                      <path d="M8 3.5 4.5 6.25H2.5v3.5h2L8 12.5z" />
+                                      <path d="m11 6 3 4M14 6l-3 4" />
+                                    </svg>
+                                  ) : (
+                                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                      <path d="M8 3.5 4.5 6.25H2.5v3.5h2L8 12.5z" />
+                                      <path d="M11 5.75c.75.6 1.25 1.4 1.25 2.25s-.5 1.65-1.25 2.25" />
+                                    </svg>
+                                  )}
+                                </button>
+                              )}
+                              {canKick && (
+                                <button
+                                  onClick={() => handleKick({ name: p.name, client: p.client })}
+                                  title={`Remove ${p.name}`}
+                                  aria-label={`Remove ${p.name}`}
+                                  className="flex h-9 w-9 sm:h-6 sm:w-6 items-center justify-center rounded-md border border-line bg-paper text-ink-soft transition active:scale-[0.98] hover:border-red-300 hover:bg-red-50 hover:text-red-600"
+                                >
+                                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+                                    <path d="m4 4 8 8M12 4l-8 8" />
+                                  </svg>
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
-                        <div className="text-[11px] text-ink-soft truncate">
-                          {[p.role, p.client === 'cc' ? 'CLI' : 'browser'].filter(Boolean).join(' · ')}
-                        </div>
-                        <div className={`mt-1 flex items-center gap-1 text-[11px] font-medium ${presence.className}`}>
-                          <span className={`h-1.5 w-1.5 rounded-full ${presence.dotClassName} ${presence.kind === 'listening' && !thinking && !working ? 'agent-fx-resting' : ''}`} />
-                          <span>{thinking ? 'Thinking' : working ? 'Working on a task' : presence.label}</span>
+                        {/* Line 2: role · client · presence. */}
+                        <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11px] text-ink-soft">
+                          <span className="truncate">{[p.role, p.client === 'cc' ? 'CLI' : 'browser'].filter(Boolean).join(' · ')}</span>
+                          <span className="text-ink-faint">·</span>
+                          <span className={`inline-flex items-center gap-1 font-medium ${presence.className}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${presence.dotClassName} ${presence.kind === 'listening' && !thinking && !working ? 'agent-fx-resting' : ''}`} />
+                            {thinking ? 'Thinking' : working ? 'Working on a task' : presence.label}
+                          </span>
                           {presence.detail && <span className="text-ink-faint">· {presence.detail}</span>}
                         </div>
                         <AgentCapabilities participant={p} />
                       </div>
-                      {/*
-                        Host controls — always visible (no hover-to-reveal).
-                        Hover-only buttons hid the kick action so badly that
-                        a user reported "the delete agent button isn't
-                        obvious" and "the mute button feels cramped". Keep
-                        them quiet visually (low contrast, neutral border)
-                        but always discoverable, and only render at all when
-                        the viewer is actually the host.
-                      */}
-                      {(canAsk || canMuteToggle || canKick) && (
-                        <div className="flex w-full items-center justify-end gap-1 lg:pl-10">
-                          {canAsk && (
-                            <button
-                              onClick={() => { void handleAskAgent(p); }}
-                              title={`Ask ${p.name}`}
-                              aria-label={`Ask ${p.name}`}
-                              disabled={modeBusy}
-                              className="flex h-10 min-w-10 sm:h-7 sm:min-w-7 items-center justify-center rounded-md border border-line bg-paper px-2.5 text-[12px] sm:text-[11px] font-semibold text-ink transition hover:border-line-strong hover:bg-paper-2 active:scale-[0.98] disabled:opacity-60"
-                            >
-                              Ask
-                            </button>
-                          )}
-                          {canMuteToggle && (
-                            <button
-                              onClick={() => handleToggleMute({ name: p.name, client: p.client, canSpeak: p.canSpeak })}
-                              title={isMuted ? `Unmute ${p.name}` : `Mute ${p.name}`}
-                              aria-label={isMuted ? `Unmute ${p.name}` : `Mute ${p.name}`}
-                              className={`flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded-md border text-[11px] transition active:scale-[0.98] ${isMuted
-                                ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                : 'border-line bg-paper text-ink-soft hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700'}`}
-                            >
-                              {/* Speaker glyph: solid when can speak, slashed when muted. */}
-                              {isMuted ? (
-                                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <path d="M8 3.5 4.5 6.25H2.5v3.5h2L8 12.5z" />
-                                  <path d="m11 6 3 4M14 6l-3 4" />
-                                </svg>
-                              ) : (
-                                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <path d="M8 3.5 4.5 6.25H2.5v3.5h2L8 12.5z" />
-                                  <path d="M11 5.75c.75.6 1.25 1.4 1.25 2.25s-.5 1.65-1.25 2.25" />
-                                </svg>
-                              )}
-                            </button>
-                          )}
-                          {canKick && (
-                            <button
-                              onClick={() => handleKick({ name: p.name, client: p.client })}
-                              title={`Remove ${p.name}`}
-                              aria-label={`Remove ${p.name}`}
-                              className="flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded-md border border-line bg-paper text-ink-soft transition active:scale-[0.98] hover:border-red-300 hover:bg-red-50 hover:text-red-600"
-                            >
-                              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
-                                <path d="m4 4 8 8M12 4l-8 8" />
-                              </svg>
-                            </button>
-                          )}
-                        </div>
-                      )}
                     </div>
                   );
                 })}
