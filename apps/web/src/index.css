@@ -7,7 +7,7 @@ body { background: #F4F5F7; }
 
 /* Colours the room's motion draws with (same values as the Tailwind theme). */
 :root {
-  --fx-signal: #5B6AFF;
+  --fx-signal: #2B5FD9;
   --fx-ok: #059669;
   --fx-ok-bg: #ECFDF5;
   --fx-danger: #E11D48;

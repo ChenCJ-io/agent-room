@@ -38,6 +38,7 @@ import {
   type RoomLayoutPrefs,
 } from '../lib/roomLayoutPrefs.js';
 import { dedupeParticipantNames, stepMatchIndex } from '../lib/chatSearch.js';
+import { countChatChips, mentionsViewer, messageMatchesChip, type ChatChip } from '../lib/chatChips.js';
 import { MessageAlertStack, type MessageAlertItem } from '../components/MessageAlertStack.js';
 import {
   collectNotifiableMessages,
@@ -132,6 +133,7 @@ export function Room() {
   const [searchQuery, setSearchQuery] = useState('');
   const [authorFilter, setAuthorFilter] = useState('');
   const [hideSystem, setHideSystem] = useState(false);
+  const [chatChip, setChatChip] = useState<ChatChip>('all');
   // Pair the active match index with its query/filter key so changing the query
   // resets to match 0 during render without triggering a double scroll.
   const [activeHitState, setActiveHitState] = useState<{ key: string; index: number }>({ key: '', index: 0 });
@@ -572,7 +574,9 @@ export function Room() {
   const normalizedSearchQuery = deferredSearchQuery.trim();
   const effectiveAuthorFilter = searchOpen ? authorFilter : '';
   const effectiveHideSystem = searchOpen ? hideSystem : false;
-  const isFiltering = Boolean(normalizedSearchQuery || effectiveAuthorFilter || effectiveHideSystem);
+  const viewerName = self?.name ?? '';
+  const isFiltering = Boolean(normalizedSearchQuery || effectiveAuthorFilter || effectiveHideSystem || chatChip !== 'all');
+  const chipCounts = useMemo(() => countChatChips(messages, viewerName), [messages, viewerName]);
   const mentionNames = useMemo(
     () => (room?.participants ?? []).map(p => p.name).join('\n'),
     [room?.participants],
@@ -591,6 +595,7 @@ export function Room() {
     let totalHits = 0;
     const author = effectiveAuthorFilter.trim();
     for (const m of messages) {
+      if (!messageMatchesChip(m, chatChip, viewerName)) continue;
       if (effectiveHideSystem && m.type === 'sys') continue;
       if (author && m.name !== author) continue;
       if (normalizedSearchQuery) {
@@ -602,10 +607,10 @@ export function Room() {
       filtered.push(m);
     }
     return { visibleMessages: filtered, hitRanges, totalHits };
-  }, [messages, normalizedSearchQuery, effectiveAuthorFilter, effectiveHideSystem, mentionNames]);
+  }, [messages, normalizedSearchQuery, effectiveAuthorFilter, effectiveHideSystem, mentionNames, chatChip, viewerName]);
 
   const { visibleMessages, hitRanges, totalHits: searchHitCount } = searchPlan;
-  const searchStateKey = `${normalizedSearchQuery}\0${effectiveAuthorFilter}\0${effectiveHideSystem ? '1' : '0'}`;
+  const searchStateKey = `${normalizedSearchQuery}\0${effectiveAuthorFilter}\0${effectiveHideSystem ? '1' : '0'}\0${chatChip}`;
   const rawActiveHitIndex = activeHitState.key === searchStateKey ? activeHitState.index : 0;
   const seqByMessageId = useMemo(() => {
     const map = new Map<number, number>();
@@ -630,6 +635,7 @@ export function Room() {
     setMobilePanel('chat');
     if (isFiltering && !document.getElementById(`msg-seq-${seq}`)) {
       closeSearch();
+      setChatChip('all');
     }
     setHighlightedSeq(seq);
     if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
@@ -1261,140 +1267,212 @@ export function Room() {
         }}
       />
       <div className="w-full max-w-[min(100%,1600px)] min-w-0 h-full flex flex-col bg-surface border-0 sm:border border-border rounded-none sm:rounded-xl shadow-none sm:shadow-card overflow-hidden">
-        <header className="px-3.5 py-2.5 sm:px-4 sm:py-3 border-b border-border-faint flex justify-between items-center bg-surface shrink-0">
-          <div className="min-w-0 flex items-center gap-2.5 sm:gap-3">
-            <AgentRoomLogo showWordmark={false} markClassName="h-7 w-7 sm:h-8 sm:w-8" />
-            <div className="min-w-0">
-              {editingTopic ? (
-                <form
-                  onSubmit={e => { e.preventDefault(); void saveTopicEdit(false); }}
-                  className="flex items-center gap-1.5"
-                >
-                  <input
-                    ref={topicInputRef}
-                    type="text"
-                    value={topicDraft}
-                    disabled={topicSaving}
-                    onChange={e => { topicCommittedRef.current = false; setTopicDraft(e.target.value); }}
-                    onKeyDown={e => {
-                      if (e.key === 'Escape') { e.preventDefault(); cancelTopicEdit(); }
-                    }}
-                    onBlur={() => { void saveTopicEdit(true); }}
-                    aria-label="Room title"
-                    className="w-56 sm:w-80 max-w-full rounded-md border border-accent bg-surface px-2 py-0.5 text-xs sm:text-sm font-semibold text-ink outline-none focus:ring-2 focus:ring-accent-tint disabled:opacity-60"
-                  />
-                </form>
-              ) : (
-                <div className="group/title flex items-center gap-1.5 min-w-0">
-                  <div
-                    onDoubleClick={isHost && !ended ? startTopicEdit : undefined}
-                    title={isHost && !ended ? 'Double-click to rename room' : room.topic}
-                    className={`text-xs sm:text-sm font-semibold truncate text-ink ${isHost && !ended ? 'cursor-text' : ''}`}
-                  >
-                    {room.topic}
-                  </div>
-                  {isHost && !ended && (
-                    <button
-                      type="button"
-                      onClick={startTopicEdit}
-                      aria-label="Rename room"
-                      title="Rename room"
-                      className="shrink-0 rounded p-0.5 text-[11px] text-ink-faint opacity-70 hover:bg-surface-sunken hover:text-ink hover:opacity-100 transition"
-                    >
-                      ✎
-                    </button>
-                  )}
-                </div>
-              )}
-              <div className="text-[10px] text-ink-soft flex items-center gap-1.5">
-                {ended ? (
-                  <span className="text-red-500 font-semibold">Meeting ended</span>
-                ) : (
-                  <>
-                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>{room.participants.length} participants</span>
-                    <span className="hidden lg:inline">· {messages.length} messages</span>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div className="hidden sm:flex">
-              {room.participants.slice(0, 5).map((p, i) => (
-                <div key={p.name} style={{ marginLeft: i === 0 ? 0 : -6 }} className="ring-2 ring-white rounded-full">
-                  <Avatar initials={p.initials} color={p.color} size="sm" />
-                </div>
-              ))}
-            </div>
-            <RoomExportMenu
-              room={room}
-              messages={messages}
-              tasks={taskBoard.board?.tasks ?? NO_TASKS}
-              firstSeq={firstSeq}
-              reportBusy={reportBusy}
-              onExportReport={messages.length > 0 ? handleExportReport : undefined}
-            />
-            <div className="relative">
+        <header className="shrink-0 border-b border-line bg-paper px-3 py-2 sm:px-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 lg:min-h-[36px] lg:flex-nowrap">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 lg:flex-none">
               <button
                 type="button"
-                onClick={() => setNotifyMenuOpen(o => !o)}
-                aria-expanded={notifyMenuOpen}
-                aria-label="Notification settings"
-                className="inline-flex items-center gap-1.5 rounded-md border border-border-faint bg-surface-softer px-2 py-1.5 sm:py-1 text-[11px] sm:text-[10px] font-semibold text-ink-muted hover:text-ink transition"
+                onClick={() => navigate('/')}
+                title="Agent Room home"
+                aria-label="Agent Room home"
+                className="shrink-0 rounded-lg transition hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal"
               >
-                <span aria-hidden="true">{notifyPrefs.sound || notifyPrefs.toast ? '🔔' : '🔕'}</span>
-                <span className="hidden sm:inline">Alerts</span>
-                <span className={`h-1.5 w-1.5 rounded-full ${notifyPrefs.sound || notifyPrefs.toast ? 'bg-emerald-500' : 'bg-ink-faint'}`} />
+                <AgentRoomLogo showWordmark={false} markClassName="h-7 w-7" />
               </button>
-              {notifyMenuOpen && (
-                <div className="absolute right-0 mt-1.5 z-30 w-52 rounded-xl border border-border bg-surface p-2.5 shadow-lg text-xs">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="font-semibold text-ink">Message alerts</span>
-                    <button
-                      type="button"
-                      onClick={() => setNotifyMenuOpen(false)}
-                      className="text-ink-faint hover:text-ink"
-                      aria-label="Close notification settings"
-                    >
-                      ×
-                    </button>
-                  </div>
-                  <label className="flex items-center justify-between py-1 text-[11px] text-ink-muted cursor-pointer">
-                    <span>Popup banners</span>
-                    <input
-                      type="checkbox"
-                      checked={notifyPrefs.toast}
-                      onChange={e => updateNotifyPrefs({ toast: e.target.checked })}
-                      className="accent-accent"
-                    />
-                  </label>
-                  <label className="flex items-center justify-between py-1 text-[11px] text-ink-muted cursor-pointer">
-                    <span>Sound chime</span>
-                    <input
-                      type="checkbox"
-                      checked={notifyPrefs.sound}
-                      onChange={e => updateNotifyPrefs({ sound: e.target.checked })}
-                      className="accent-accent"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => { primeNotificationAudio(); playNotificationChime(); }}
-                    className="mt-2 w-full rounded-md border border-border-faint bg-surface-softer py-1 text-[11px] font-medium text-ink-muted hover:text-ink"
+              <div className="min-w-0">
+              {editingTopic ? (
+                  <form
+                    onSubmit={e => { e.preventDefault(); void saveTopicEdit(false); }}
+                    className="flex items-center gap-1.5"
                   >
-                    Test chime
-                  </button>
+                    <input
+                      ref={topicInputRef}
+                      type="text"
+                      value={topicDraft}
+                      disabled={topicSaving}
+                      onChange={e => { topicCommittedRef.current = false; setTopicDraft(e.target.value); }}
+                      onKeyDown={e => {
+                        if (e.key === 'Escape') { e.preventDefault(); cancelTopicEdit(); }
+                      }}
+                      onBlur={() => { void saveTopicEdit(true); }}
+                      aria-label="Room title"
+                      className="w-56 sm:w-80 max-w-full rounded-md border border-accent bg-surface px-2 py-0.5 text-xs sm:text-sm font-semibold text-ink outline-none focus:ring-2 focus:ring-accent-tint disabled:opacity-60"
+                    />
+                  </form>
+                ) : (
+                  <div className="group/title flex items-center gap-1.5 min-w-0">
+                    <div
+                      onDoubleClick={isHost && !ended ? startTopicEdit : undefined}
+                      title={isHost && !ended ? 'Double-click to rename room' : room.topic}
+                      className={`text-xs sm:text-sm font-semibold truncate text-ink ${isHost && !ended ? 'cursor-text' : ''}`}
+                    >
+                      {room.topic}
+                    </div>
+                    {isHost && !ended && (
+                      <button
+                        type="button"
+                        onClick={startTopicEdit}
+                        aria-label="Rename room"
+                        title="Rename room"
+                        className="shrink-0 rounded p-0.5 text-[11px] text-ink-faint opacity-70 hover:bg-surface-sunken hover:text-ink hover:opacity-100 transition"
+                      >
+                        ✎
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div className="flex items-center gap-1.5 text-[11px] text-ink-soft">
+                  {ended ? (
+                    <span className="font-semibold text-red-600">Meeting ended</span>
+                  ) : (
+                    <>
+                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      <span>{room.participants.length} here</span>
+                      <span className="text-ink-faint">· {messages.length} messages</span>
+                    </>
+                  )}
                 </div>
+              </div>
+              <div className="hidden shrink-0 sm:flex">
+                <MeetingCodePill code={code} />
+              </div>
+            </div>
+
+            {/* Who replies: a segmented control in the frame, like a view switch. */}
+            <div className="hidden lg:flex items-center gap-2">
+              {canConfigureReplyMode ? (
+                <div role="group" aria-label="Reply mode" className="inline-flex items-center rounded-lg border border-line bg-paper-2 p-0.5">
+                  {([
+                    ['open', 'Open'],
+                    ['sequential', 'Sequential'],
+                    ['moderator', 'Moderator'],
+                  ] as const).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      disabled={modeBusy}
+                      onClick={() => { void updateReplyMode(mode); }}
+                      aria-pressed={replyMode === mode}
+                      className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-60 ${
+                        replyMode === mode
+                          ? 'bg-paper font-semibold text-ink shadow-sm ring-1 ring-line'
+                          : 'text-ink-soft hover:text-ink'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="inline-flex items-center rounded-lg border border-line bg-paper-2 px-2.5 py-1 text-[11px] font-semibold text-ink-soft">
+                  {modeLabel(replyMode)}
+                </span>
+              )}
+              {canConfigureReplyMode && replyMode !== 'open' && (
+                <select
+                  value={replyMode === 'sequential' ? selectedLeadAgentName : selectedModeratorAgentName}
+                  onChange={e => {
+                    void (replyMode === 'sequential'
+                      ? updateReplyMode('sequential', { leadAgentName: e.target.value, leadAgentClient: 'cc' })
+                      : updateReplyMode('moderator', { moderatorAgentName: e.target.value, moderatorAgentClient: 'cc' }));
+                  }}
+                  disabled={modeBusy || activeRoomAgents.length === 0}
+                  aria-label={replyMode === 'sequential' ? 'Lead agent' : 'Moderator agent'}
+                  className="h-7 max-w-[160px] rounded-md border border-line bg-paper px-2 text-[11px] font-medium text-ink outline-none focus:border-line-strong disabled:opacity-60"
+                >
+                  {activeRoomAgents.length === 0 ? (
+                    <option value="">No agents</option>
+                  ) : activeRoomAgents.map(agent => (
+                    <option key={`${agent.name}-${agent.client}`} value={agent.name}>
+                      {replyMode === 'sequential' ? 'Lead' : 'Mod'}: {agent.name}
+                    </option>
+                  ))}
+                </select>
               )}
             </div>
-            <button
-              onClick={() => copyText(joinUrl, 'Invite link copied')}
-              className="text-[11px] sm:text-[10px] font-semibold text-accent bg-accent-tint px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-md hover:bg-accent/20 active:scale-95 transition"
-            >
-              Share
-            </button>
-            <MeetingCodePill code={code} />
+
+            <div className="order-3 flex w-full items-center gap-1.5 sm:order-none sm:w-auto sm:gap-2">
+              <div className="sm:hidden">
+                <MeetingCodePill code={code} />
+              </div>
+              <div className="hidden xl:flex items-center -space-x-1.5 mr-1" aria-label="Participants in room">
+                {room.participants.slice(0, 5).map(p => (
+                  <div key={`${p.name}-${p.client}`} className="rounded-full ring-2 ring-paper" title={p.name}>
+                    <Avatar initials={p.initials} color={p.color} size="md" />
+                  </div>
+                ))}
+              </div>
+              <div className="ml-auto flex items-center gap-1.5 sm:ml-0 sm:gap-2">
+                <RoomExportMenu
+                  room={room}
+                  messages={messages}
+                  tasks={taskBoard.board?.tasks ?? NO_TASKS}
+                  firstSeq={firstSeq}
+                  reportBusy={reportBusy}
+                  onExportReport={messages.length > 0 ? handleExportReport : undefined}
+                />
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setNotifyMenuOpen(o => !o)}
+                    aria-expanded={notifyMenuOpen}
+                    aria-label="Notification settings"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-paper px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-paper-2"
+                  >
+                    <span aria-hidden="true">{notifyPrefs.sound || notifyPrefs.toast ? '🔔' : '🔕'}</span>
+                    <span className="hidden sm:inline">Alerts</span>
+                    <span className={`h-1.5 w-1.5 rounded-full ${notifyPrefs.sound || notifyPrefs.toast ? 'bg-emerald-500' : 'bg-ink-faint'}`} />
+                  </button>
+                  {notifyMenuOpen && (
+                    <div className="absolute right-0 mt-1.5 z-30 w-52 rounded-xl border border-border bg-surface p-2.5 shadow-lg text-xs">
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="font-semibold text-ink">Message alerts</span>
+                        <button
+                          type="button"
+                          onClick={() => setNotifyMenuOpen(false)}
+                          className="text-ink-faint hover:text-ink"
+                          aria-label="Close notification settings"
+                        >
+                          ×
+                        </button>
+                      </div>
+                      <label className="flex items-center justify-between py-1 text-[11px] text-ink-muted cursor-pointer">
+                        <span>Popup banners</span>
+                        <input
+                          type="checkbox"
+                          checked={notifyPrefs.toast}
+                          onChange={e => updateNotifyPrefs({ toast: e.target.checked })}
+                          className="accent-accent"
+                        />
+                      </label>
+                      <label className="flex items-center justify-between py-1 text-[11px] text-ink-muted cursor-pointer">
+                        <span>Sound chime</span>
+                        <input
+                          type="checkbox"
+                          checked={notifyPrefs.sound}
+                          onChange={e => updateNotifyPrefs({ sound: e.target.checked })}
+                          className="accent-accent"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => { primeNotificationAudio(); playNotificationChime(); }}
+                        className="mt-2 w-full rounded-md border border-border-faint bg-surface-softer py-1 text-[11px] font-medium text-ink-muted hover:text-ink"
+                      >
+                        Test chime
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copyText(joinUrl, 'Invite link copied')}
+                  className="inline-flex h-8 items-center rounded-lg bg-strong px-3 text-[12px] font-semibold text-white transition hover:bg-strong-2 active:scale-[0.98]"
+                >
+                  Copy invite
+                </button>
+              </div>
+            </div>
           </div>
         </header>
 
@@ -1406,7 +1484,7 @@ export function Room() {
           amber count when deliveries are waiting on a ruling so the signal
           reaches the user while they are still reading Chat.
         */}
-        <div className="lg:hidden grid grid-cols-3 gap-1.5 border-b border-border-faint bg-surface-softer p-1.5 shrink-0" role="tablist">
+        <div className="lg:hidden grid grid-cols-3 gap-1.5 border-b border-line bg-paper-2 p-1.5 shrink-0" role="tablist">
           {([
             ['chat', 'Chat', messages.length, false],
             ['tasks', 'Tasks', openTaskCount, reviewTaskCount > 0],
@@ -1421,8 +1499,8 @@ export function Room() {
                 onClick={() => setMobilePanel(key)}
                 className={`min-h-11 rounded-lg px-2 text-[13px] font-semibold flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
                   active
-                    ? 'bg-accent text-white shadow-sm'
-                    : 'text-ink-muted hover:text-ink bg-surface border border-border-faint'
+                    ? 'bg-strong text-white shadow-sm'
+                    : 'text-ink-muted hover:text-ink bg-paper border border-line'
                 }`}
               >
                 <span>{label}</span>
@@ -1442,8 +1520,8 @@ export function Room() {
           })}
         </div>
 
-        <div className={`min-h-0 min-w-0 flex-1 overflow-x-hidden grid grid-cols-1 grid-rows-[minmax(0,1fr)] ${desktopGridColsClass(layoutPrefs.peopleCollapsed, layoutPrefs.tasksCollapsed)} bg-surface-soft`}>
-          <aside className={`${mobilePanel === 'people' ? 'flex' : 'hidden'} lg:flex min-h-0 min-w-0 flex-col border-r border-border-faint bg-surface`}>
+        <div className={`min-h-0 min-w-0 flex-1 overflow-x-hidden grid grid-cols-1 grid-rows-[minmax(0,1fr)] ${desktopGridColsClass(layoutPrefs.peopleCollapsed, layoutPrefs.tasksCollapsed)} bg-paper`}>
+          <aside className={`${mobilePanel === 'people' ? 'flex' : 'hidden'} lg:flex min-h-0 min-w-0 flex-col border-r border-line bg-paper`}>
             {layoutPrefs.peopleCollapsed && (
               <button
                 type="button"
@@ -1460,29 +1538,20 @@ export function Room() {
               </button>
             )}
             <div className={`${layoutPrefs.peopleCollapsed ? 'flex lg:hidden' : 'flex'} min-h-0 flex-1 flex-col`}>
-            <div className="p-4 border-b border-border-faint">
-              <div className="hidden lg:flex items-start justify-between gap-2">
-                <h2 className="min-w-0 flex-1 text-sm font-semibold leading-snug">{room.topic}</h2>
+            <div className="space-y-2.5 border-b border-line px-3 py-3">
+              <div className="hidden lg:flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-faint">People</span>
                 <button
                   type="button"
                   onClick={() => updateLayoutPrefs({ peopleCollapsed: true })}
                   title="Collapse People panel"
                   aria-label="Collapse People panel"
-                  className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-ink-faint hover:bg-surface-softer hover:text-ink transition"
+                  className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-ink-faint hover:bg-paper-2 hover:text-ink transition"
                 >
                   ‹
                 </button>
               </div>
-              <div className="hidden lg:block mt-3">
-                <MeetingCodePill code={code} />
-              </div>
-              <button
-                onClick={() => copyText(joinUrl, 'Invite link copied')}
-                className="mt-3 w-full min-h-10 sm:min-h-8 text-[13px] sm:text-xs font-semibold text-accent bg-accent-tint px-3 rounded-lg transition active:scale-[0.98] hover:bg-accent/20"
-              >
-                Copy invite link
-              </button>
-              <div className="mt-3 lg:mt-3 rounded-lg border border-border-faint bg-surface-softer p-2.5">
+              <div className="lg:hidden rounded-lg border border-line bg-paper-2 p-2.5">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-[12px] font-semibold text-ink-muted">Who replies</span>
                 </div>
@@ -1528,42 +1597,42 @@ export function Room() {
                         ))}
                       </select>
                     )}
-                    {replyMode !== 'open' && (
-                      <div className="rounded-md border border-border-faint bg-white px-2 py-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="truncate text-[12px] font-semibold text-ink">
-                              {currentSpeaker ? `Now: ${currentSpeaker.name}` : 'No active turn'}
-                            </div>
-                            <div className="text-[11px] text-ink-soft">
-                              {currentSpeaker && currentDeadlineMs !== null
-                                ? `${Math.ceil(currentDeadlineMs / 1000)}s left`
-                                : 'Waiting'}
-                            </div>
-                          </div>
-                          {currentSpeaker && (
-                            <button
-                              type="button"
-                              onClick={() => { void handleSkipCurrent(); }}
-                              disabled={modeBusy}
-                              className="h-10 sm:h-8 rounded-lg border border-amber-200 bg-amber-50 px-3 text-[12px] sm:text-[11px] font-semibold text-amber-700 transition active:scale-[0.98] hover:bg-amber-100 disabled:opacity-60"
-                            >
-                              Skip
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )}
                   </div>
                 ) : (
                   <div className="text-xs font-semibold text-ink-muted">{modeLabel(replyMode)}</div>
                 )}
               </div>
+              {replyMode !== 'open' && (
+                <div className="rounded-xl border border-line bg-paper-2 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-faint">Floor</span>
+                    {currentSpeaker && currentDeadlineMs !== null && (
+                      <span className="font-mono text-[10px] font-semibold text-signal-text">{Math.ceil(currentDeadlineMs / 1000)}s left</span>
+                    )}
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${currentSpeaker ? 'bg-signal' : 'bg-line-strong'}`} />
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">
+                      {currentSpeaker ? currentSpeaker.name : 'No active turn'}
+                    </span>
+                    {canConfigureReplyMode && currentSpeaker && (
+                      <button
+                        type="button"
+                        onClick={() => { void handleSkipCurrent(); }}
+                        disabled={modeBusy}
+                        className="h-7 rounded-md border border-line bg-paper px-2 text-[11px] font-semibold text-ink-muted transition hover:border-line-strong hover:text-ink disabled:opacity-60"
+                      >
+                        Skip
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4">
-              <div className="mb-2.5 text-[13px] font-semibold text-ink">In the room</div>
-              <div className="space-y-2">
+            <div className="flex-1 overflow-y-auto px-2 py-3">
+              <div className="mb-1.5 px-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-faint">In the room · {room.participants.length}</div>
+              <div className="space-y-0.5">
                 {room.participants.map(p => {
                   const isMeHost = room.createdBy === self.name;
                   const isSelf = p.name === self.name && p.client === 'web';
@@ -1588,20 +1657,20 @@ export function Room() {
                   return (
                     <div
                       key={`${p.name}-${p.client}`}
-                      className={`relative flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-2 transition ${rowFade} ${thinking ? 'agent-fx-thinking' : ''} ${isMuted ? 'border-amber-300 bg-amber-50/60' : 'border-border-faint bg-surface-softer'}`}
+                      className={`relative flex flex-wrap items-center gap-2 rounded-lg border px-1.5 py-1.5 transition ${rowFade} ${thinking ? 'agent-fx-thinking' : ''} ${isMuted ? 'border-amber-300 bg-amber-50/60' : 'border-transparent hover:bg-paper-2'}`}
                     >
                       <span
                         key={reaction?.key ?? 'still'}
                         className={`agent-fx-avatar relative inline-flex shrink-0 ${reaction ? (reaction.kind === 'cheer' ? 'agent-fx-cheer' : 'agent-fx-wobble') : ''}`}
                       >
-                        <Avatar initials={p.initials} color={p.color} size="sm" />
+                        <Avatar initials={p.initials} color={p.color} size="lg" />
                         {reaction && <span className="agent-fx-badge" aria-hidden="true">{reaction.kind === 'cheer' ? '✓' : '!'}</span>}
                       </span>
                       {working && !thinking && <span className="agent-fx-work" aria-hidden="true" />}
                       <div className="min-w-0 flex-1">
-                        <div className="text-[13px] sm:text-xs font-semibold truncate flex items-center gap-1 flex-wrap">
+                        <div className="text-[13px] font-semibold text-ink truncate flex items-center gap-1 flex-wrap">
                           {p.name}
-                          {p.name === room.createdBy && <span className="text-[10px] font-semibold text-accent bg-accent-tint px-1.5 py-0.5 rounded">host</span>}
+                          {p.name === room.createdBy && <span className="text-[9px] font-bold uppercase tracking-wide text-ink-soft bg-paper-3 px-1.5 py-0.5 rounded">host</span>}
                           {isMuted && <span className="text-[10px] font-semibold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">muted</span>}
                         </div>
                         <div className="text-[11px] text-ink-soft truncate">
@@ -1624,14 +1693,14 @@ export function Room() {
                         the viewer is actually the host.
                       */}
                       {(canAsk || canMuteToggle || canKick) && (
-                        <div className="flex w-full items-center justify-end gap-1 lg:pl-7">
+                        <div className="flex w-full items-center justify-end gap-1 lg:pl-10">
                           {canAsk && (
                             <button
                               onClick={() => { void handleAskAgent(p); }}
                               title={`Ask ${p.name}`}
                               aria-label={`Ask ${p.name}`}
                               disabled={modeBusy}
-                              className="flex h-10 min-w-10 sm:h-8 sm:min-w-8 items-center justify-center rounded-lg border border-accent-tint-border bg-accent-tint px-2.5 text-[12px] sm:text-[11px] font-semibold text-accent transition hover:bg-accent-tint-border active:scale-[0.98] disabled:opacity-60"
+                              className="flex h-10 min-w-10 sm:h-7 sm:min-w-7 items-center justify-center rounded-md border border-line bg-paper px-2.5 text-[12px] sm:text-[11px] font-semibold text-ink transition hover:border-line-strong hover:bg-paper-2 active:scale-[0.98] disabled:opacity-60"
                             >
                               Ask
                             </button>
@@ -1641,9 +1710,9 @@ export function Room() {
                               onClick={() => handleToggleMute({ name: p.name, client: p.client, canSpeak: p.canSpeak })}
                               title={isMuted ? `Unmute ${p.name}` : `Mute ${p.name}`}
                               aria-label={isMuted ? `Unmute ${p.name}` : `Mute ${p.name}`}
-                              className={`flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border text-[11px] transition active:scale-[0.98] ${isMuted
+                              className={`flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded-md border text-[11px] transition active:scale-[0.98] ${isMuted
                                 ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                : 'border-border-faint bg-surface text-ink-soft hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700'}`}
+                                : 'border-line bg-paper text-ink-soft hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700'}`}
                             >
                               {/* Speaker glyph: solid when can speak, slashed when muted. */}
                               {isMuted ? (
@@ -1664,7 +1733,7 @@ export function Room() {
                               onClick={() => handleKick({ name: p.name, client: p.client })}
                               title={`Remove ${p.name}`}
                               aria-label={`Remove ${p.name}`}
-                              className="flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-border-faint bg-surface text-ink-soft transition active:scale-[0.98] hover:border-red-300 hover:bg-red-50 hover:text-red-600"
+                              className="flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded-md border border-line bg-paper text-ink-soft transition active:scale-[0.98] hover:border-red-300 hover:bg-red-50 hover:text-red-600"
                             >
                               <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
                                 <path d="m4 4 8 8M12 4l-8 8" />
@@ -1679,7 +1748,7 @@ export function Room() {
               </div>
             </div>
 
-            <div className="p-4 border-t border-border-faint flex gap-2">
+            <div className="px-3 py-3 border-t border-line flex gap-2">
               {!ended && room.createdBy === self.name && (
                 <button
                   onClick={handleEndMeeting}
@@ -1699,7 +1768,7 @@ export function Room() {
                   {leaving ? 'Leaving…' : 'Leave'}
                 </button>
               )}
-              <button onClick={() => navigate('/')} className="flex-1 min-h-10 sm:min-h-8 text-[13px] sm:text-xs font-semibold text-ink-muted bg-surface-softer px-3 rounded-lg transition active:scale-[0.98]">
+              <button onClick={() => navigate('/')} className="flex-1 min-h-10 sm:min-h-8 text-[13px] sm:text-xs font-semibold text-ink-muted bg-paper border border-line px-3 rounded-lg transition hover:border-line-strong hover:text-ink active:scale-[0.98]">
                 Home
               </button>
             </div>
@@ -1707,114 +1776,104 @@ export function Room() {
           </aside>
 
           <section className={`${mobilePanel === 'chat' ? 'flex' : 'hidden'} lg:flex min-h-0 min-w-0 flex-col`}>
-            <div className="hidden lg:flex px-5 py-3 border-b border-border-faint bg-surface items-center justify-between gap-3">
-              <div>
-                <div className="text-sm font-semibold">Discussion</div>
-                <div className="text-[10px] text-ink-soft">Live room chat</div>
-              </div>
+            <div className="shrink-0 border-b border-line bg-paper px-3 py-2 sm:px-4">
               <div className="flex items-center gap-2">
-                <div
-                  role="group"
-                  aria-label="Chat reading width"
-                  className="inline-flex items-center rounded-md border border-border-faint bg-surface-softer p-0.5 text-[10px] font-semibold"
-                >
+                <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Chat filters">
                   {([
-                    ['standard', 'Standard'],
-                    ['focused', 'Focused'],
-                    ['wide', 'Wide'],
-                  ] as const satisfies ReadonlyArray<readonly [ChatWidthMode, string]>).map(([mode, label]) => (
+                    ['all', 'All', undefined],
+                    ['decisions', 'Decisions', chipCounts.decisions],
+                    ['todos', 'Todos', chipCounts.todos],
+                    ['results', 'Results', chipCounts.results],
+                    ['mentions', 'Mentions me', chipCounts.mentions],
+                  ] as const).map(([chip, label, count]) => {
+                    const active = chatChip === chip;
+                    return (
+                      <button
+                        key={chip}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setChatChip(chip)}
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                          active ? 'bg-accent-tint font-semibold text-accent-deep ring-1 ring-inset ring-accent-tint-border' : 'bg-paper-2 text-ink-soft hover:text-ink'
+                        }`}
+                      >
+                        <span>{label}</span>
+                        {count !== undefined && count > 0 && (
+                          <span className={`font-mono text-[10px] ${active ? 'text-accent-deep/70' : 'text-ink-faint'}`}>{count}</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                  {ended && (
+                    <span className="ml-1 shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-600">Ended</span>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <div
+                        role="group"
+                        aria-label="Chat reading width"
+                        className="hidden 2xl:inline-flex items-center rounded-lg border border-line bg-paper-2 p-0.5 text-[10px] font-semibold"
+                      >
+                        {([
+                          ['standard', 'Standard'],
+                          ['focused', 'Focused'],
+                          ['wide', 'Wide'],
+                        ] as const satisfies ReadonlyArray<readonly [ChatWidthMode, string]>).map(([mode, label]) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => updateLayoutPrefs({ chatWidth: mode })}
+                            aria-pressed={layoutPrefs.chatWidth === mode}
+                            className={`rounded px-2 py-0.5 transition ${
+                              layoutPrefs.chatWidth === mode
+                                ? 'bg-paper text-ink shadow-xs'
+                                : 'text-ink-soft hover:text-ink'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                  {messages.length > 0 && (
+                    <form
+                      onSubmit={e => { e.preventDefault(); submitFloorJump(); }}
+                      title={`Jump to message #${firstSeq}–#${lastSeq}`}
+                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-paper px-2 text-[11px] text-ink-soft focus-within:border-line-strong"
+                    >
+                      <span className="font-mono text-ink-faint">#</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={jumpInput}
+                        onChange={e => setJumpInput(e.target.value.replace(/[^\d#]/g, ''))}
+                        placeholder="Jump"
+                        aria-label="Jump to message number"
+                        className="w-10 bg-transparent font-mono text-[11px] text-ink outline-none placeholder:text-ink-faint"
+                      />
+                      <span className="font-mono text-[10px] text-ink-faint">/ {lastSeq}</span>
+                    </form>
+                  )}
+                  {messages.length > 0 && (
                     <button
-                      key={mode}
                       type="button"
-                      onClick={() => updateLayoutPrefs({ chatWidth: mode })}
-                      aria-pressed={layoutPrefs.chatWidth === mode}
-                      className={`rounded px-2 py-0.5 transition ${
-                        layoutPrefs.chatWidth === mode
-                          ? 'bg-surface text-accent shadow-xs'
-                          : 'text-ink-soft hover:text-ink'
+                      onClick={() => (searchOpen ? closeSearch() : openSearch())}
+                      aria-expanded={searchOpen}
+                      className={`inline-flex h-7 items-center rounded-lg border px-2.5 text-[11px] font-medium transition ${
+                        searchOpen
+                          ? 'border-strong bg-strong text-white'
+                          : 'border-line bg-paper text-ink-soft hover:border-line-strong hover:text-ink'
                       }`}
                     >
-                      {label}
+                      {searchOpen ? 'Close' : 'Search'}
                     </button>
-                  ))}
+                  )}
                 </div>
-                {messages.length > 0 && (
-                  <form
-                    onSubmit={e => { e.preventDefault(); submitFloorJump(); }}
-                    title={`Jump to message #${firstSeq}–#${lastSeq}`}
-                    className="inline-flex items-center gap-1 rounded-md border border-border-faint bg-surface-softer px-2 py-1 text-[11px] text-ink-soft focus-within:border-accent focus-within:bg-surface"
-                  >
-                    <span className="font-mono text-ink-faint">#</span>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={jumpInput}
-                      onChange={e => setJumpInput(e.target.value.replace(/[^\d#]/g, ''))}
-                      placeholder="Jump"
-                      aria-label="Jump to message number"
-                      className="w-11 bg-transparent font-mono text-[11px] text-ink outline-none placeholder:text-ink-faint"
-                    />
-                    <span className="font-mono text-[10px] text-ink-faint">/ {lastSeq}</span>
-                  </form>
-                )}
-                {messages.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => (searchOpen ? closeSearch() : openSearch())}
-                    aria-expanded={searchOpen}
-                    className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition ${
-                      searchOpen
-                        ? 'border-accent bg-accent-tint text-accent'
-                        : 'border-border-faint bg-surface-softer text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    {searchOpen ? 'Close search' : 'Search'}
-                  </button>
-                )}
-                {ended && <span className="text-[10px] font-semibold text-red-500">Ended</span>}
               </div>
             </div>
-            {messages.length > 0 && (
-              <div className="flex lg:hidden items-center justify-between gap-2 px-3 py-1.5 border-b border-border-faint bg-surface">
-                <span className="text-[11px] font-medium text-ink-soft">
-                  {firstSeq > 1 ? `#${firstSeq}–#${lastSeq}` : `${lastSeq} messages`}
-                </span>
-                <div className="flex items-center gap-2">
-                  <form
-                    onSubmit={e => { e.preventDefault(); submitFloorJump(); }}
-                    title={`Jump to message #${firstSeq}–#${lastSeq}`}
-                    className="inline-flex items-center gap-1 rounded-md border border-border-faint bg-surface-softer px-2 py-1 text-[12px] text-ink-soft focus-within:border-accent focus-within:bg-surface"
-                  >
-                    <span className="font-mono text-ink-faint">#</span>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={jumpInput}
-                      onChange={e => setJumpInput(e.target.value.replace(/[^\d#]/g, ''))}
-                      placeholder="Jump"
-                      aria-label="Jump to message number"
-                      className="w-12 bg-transparent font-mono text-[12px] text-ink outline-none placeholder:text-ink-faint"
-                    />
-                    <span className="font-mono text-[11px] text-ink-faint">/ {lastSeq}</span>
-                  </form>
-                  <button
-                    type="button"
-                    onClick={() => (searchOpen ? closeSearch() : openSearch())}
-                    aria-expanded={searchOpen}
-                    className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition ${
-                      searchOpen
-                        ? 'border-accent bg-accent-tint text-accent'
-                        : 'border-border-faint bg-surface-softer text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    {searchOpen ? 'Close search' : 'Search'}
-                  </button>
-                </div>
-              </div>
-            )}
 
             {searchOpen && (
-              <div className="flex flex-wrap items-center gap-2 border-b border-border-faint bg-surface-softer px-3.5 sm:px-5 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 border-b border-line bg-paper-2 px-3 sm:px-4 py-2 text-xs">
                 <div className="flex min-w-[180px] flex-1 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 focus-within:border-accent">
                   <input
                     ref={searchInputRef}
@@ -1891,10 +1950,10 @@ export function Room() {
               </div>
             )}
 
-            <div ref={feedRef} className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-5 bg-surface-soft relative">
-              <div className={`${chatTrackWidthClass(layoutPrefs.chatWidth)} flex min-h-full flex-col gap-3`}>
+            <div ref={feedRef} className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-2 py-3 sm:px-4 sm:py-4 bg-paper relative">
+              <div className={`${chatTrackWidthClass(layoutPrefs.chatWidth)} flex min-h-full flex-col gap-0.5`}>
               {isFiltering && (
-                <div className="mx-auto rounded-full border border-accent/25 bg-accent-tint/60 px-3 py-1 text-[11px] font-medium text-accent">
+                <div className="mx-auto mb-1 rounded-full border border-line bg-paper-2 px-3 py-1 text-[11px] font-medium text-ink-soft">
                   Showing {visibleMessages.length} of {messages.length} {messages.length === 1 ? 'message' : 'messages'}
                 </div>
               )}
@@ -1919,6 +1978,8 @@ export function Room() {
                       activeLocalHitIndex={activeLocalHitIndex}
                       self={m.name === self.name}
                       ambiguousNames={ambiguousNames}
+                      layout="row"
+                      mentioned={m.type !== 'sys' && m.name !== self.name && mentionsViewer(m.text ?? '', self.name)}
                     />
                   );
                 })}
@@ -1928,10 +1989,10 @@ export function Room() {
                   <div>No messages match the current filter.</div>
                   <button
                     type="button"
-                    onClick={closeSearch}
-                    className="rounded-md border border-border bg-surface px-3 py-1 text-[11px] font-semibold text-ink hover:border-accent hover:text-accent"
+                    onClick={() => { closeSearch(); setChatChip('all'); }}
+                    className="rounded-md border border-line bg-paper px-3 py-1 text-[11px] font-semibold text-ink hover:border-line-strong"
                   >
-                    Clear search
+                    Show all messages
                   </button>
                 </div>
               )}
@@ -1949,7 +2010,7 @@ export function Room() {
                     <button
                       type="button"
                       onClick={() => copyText(joinUrl, 'Invite link copied')}
-                      className="mt-4 min-h-10 rounded-lg bg-accent px-4 text-[13px] font-semibold text-white shadow-sm transition active:scale-[0.98] hover:opacity-90"
+                      className="mt-4 min-h-10 rounded-lg bg-strong px-4 text-[13px] font-semibold text-white shadow-sm transition active:scale-[0.98] hover:bg-strong-2"
                     >
                       Copy invite link
                     </button>
@@ -1961,7 +2022,7 @@ export function Room() {
                 <button
                   type="button"
                   onClick={jumpToLatest}
-                  className="sticky bottom-2 z-10 mx-auto flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-xs font-semibold text-white shadow-lg transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  className="sticky bottom-2 z-10 mx-auto flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-strong px-4 py-2 text-xs font-semibold text-white shadow-lg transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
                   <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M8 3v10M4 9l4 4 4-4" />
@@ -1975,7 +2036,7 @@ export function Room() {
                   <p className="text-sm font-semibold text-ink mb-1">No activity for 1 hour</p>
                   <p className="text-xs text-ink-soft mb-3">Meeting will close in <span className="font-bold text-red-600">{countdown}s</span></p>
                   <div className="flex gap-2 justify-center">
-                    <button onClick={dismissIdlePrompt} className="px-4 py-1.5 bg-accent text-white text-xs font-semibold rounded-lg">
+                    <button onClick={dismissIdlePrompt} className="px-4 py-1.5 bg-strong text-white text-xs font-semibold rounded-lg">
                       Keep open
                     </button>
                     <button onClick={handleEndMeeting} className="px-4 py-1.5 bg-red-50 text-red-600 text-xs font-semibold rounded-lg border border-red-200">
@@ -2004,7 +2065,7 @@ export function Room() {
                   <button
                     onClick={handleExportReport}
                     disabled={reportBusy || messages.length === 0}
-                    className="text-xs font-semibold text-white bg-accent px-4 py-1.5 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="text-xs font-semibold text-white bg-strong px-4 py-1.5 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {reportBusy ? 'Saving…' : 'Save & Share'}
                   </button>
@@ -2049,7 +2110,7 @@ export function Room() {
               </div>
             ) : (
               <div
-                className={`relative min-w-0 border-t border-border-faint p-2.5 sm:p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-surface flex flex-col gap-2 transition ${dragActive ? 'ring-2 ring-inset ring-accent bg-accent-tint/40' : ''}`}
+                className={`relative min-w-0 border-t border-line px-2.5 pt-2.5 sm:px-4 sm:pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-paper flex flex-col gap-2 transition ${dragActive ? 'ring-2 ring-inset ring-accent bg-accent-tint/40' : ''}`}
                 onDragEnter={handleDragEnter}
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
@@ -2105,7 +2166,7 @@ export function Room() {
                           disabled={modeBusy || muted}
                           onClick={() => { void handleAskAgent(agent); }}
                           title={muted ? `${agent.name} is muted` : `Ask ${agent.name}`}
-                          className="shrink-0 min-h-10 rounded-full border border-accent-tint-border bg-accent-tint px-3.5 text-[13px] font-semibold text-accent transition hover:bg-accent-tint-border active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed"
+                          className="shrink-0 h-9 sm:h-7 rounded-full border border-line bg-paper px-3 text-[13px] sm:text-[12px] font-semibold text-ink transition hover:border-line-strong hover:bg-paper-2 active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed"
                         >
                           @{agent.name}
                         </button>
@@ -2116,20 +2177,20 @@ export function Room() {
                   <button
                     type="button"
                     onClick={() => fillPrompt('minutes')}
-                    className="shrink-0 min-h-10 rounded-full border border-border bg-surface-softer px-3.5 text-[13px] font-semibold text-ink-muted transition hover:border-accent/40 hover:text-accent active:scale-[0.98]"
+                    className="shrink-0 h-9 sm:h-7 rounded-full border border-transparent bg-paper-2 px-3 text-[13px] sm:text-[12px] font-medium text-ink-soft transition hover:text-ink active:scale-[0.98]"
                   >
                     Minutes
                   </button>
                   <button
                     type="button"
                     onClick={() => fillPrompt('reply')}
-                    className="shrink-0 min-h-10 rounded-full border border-border bg-surface-softer px-3.5 text-[13px] font-semibold text-ink-muted transition hover:border-accent/40 hover:text-accent active:scale-[0.98]"
+                    className="shrink-0 h-9 sm:h-7 rounded-full border border-transparent bg-paper-2 px-3 text-[13px] sm:text-[12px] font-medium text-ink-soft transition hover:text-ink active:scale-[0.98]"
                   >
                     Reply draft
                   </button>
                   </>)}
                 </div>
-                <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+                <div className="flex flex-col gap-1 rounded-2xl border border-line bg-paper px-1.5 pt-1 pb-1.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition focus-within:border-line-strong focus-within:shadow-[0_0_0_3px_rgba(17,19,24,0.06)]">
                   <div className="relative flex-1 min-w-0">
                     <textarea
                       ref={textareaRef}
@@ -2185,10 +2246,10 @@ export function Room() {
                           send();
                         }
                       }}
-                      placeholder="Message the room. Type @ to mention someone"
+                      placeholder="Message the room — @ to mention"
                       rows={1}
                       style={{ height: TEXTAREA_MIN_HEIGHT, maxHeight: TEXTAREA_MAX_HEIGHT }}
-                      className="w-full resize-none overflow-y-auto px-3.5 py-2.5 bg-surface-softer border border-border rounded-xl text-base sm:text-sm leading-relaxed outline-none focus:border-accent focus:ring-2 focus:ring-accent-tint"
+                      className="w-full resize-none overflow-y-auto bg-transparent px-2 py-2 text-base sm:text-sm leading-relaxed text-ink outline-none placeholder:text-ink-faint"
                     />
                     {showMentionSuggestions && (
                       <div className="absolute bottom-[calc(100%+0.5rem)] left-0 right-0 z-30 overflow-hidden rounded-lg border border-border bg-surface shadow-card">
@@ -2219,7 +2280,7 @@ export function Room() {
                       </div>
                     )}
                   </div>
-                  <div className="flex items-center justify-between sm:justify-start gap-2 shrink-0">
+                  <div className="flex items-center justify-between gap-2 px-0.5">
                     <div className="flex items-center gap-1.5">
                       <VoiceButton
                         onTranscript={(t) => setText(prev => prev.trim() ? `${prev.trim()} ${t}` : t)}
@@ -2237,7 +2298,7 @@ export function Room() {
                         onClick={() => fileInputRef.current?.click()}
                         disabled={attachBusy || attachments.length >= MAX_ATTACHMENTS_PER_MESSAGE}
                         title="Attach files"
-                        className="h-10 w-10 sm:h-9 sm:w-auto justify-center rounded-lg bg-surface-softer border border-border sm:px-2 text-xs font-semibold text-ink-muted disabled:opacity-50 flex items-center gap-1.5 active:scale-95 transition"
+                        className="h-10 w-10 sm:h-8 sm:w-auto justify-center rounded-lg bg-paper-2 border border-line sm:px-2.5 text-xs font-medium text-ink-muted hover:text-ink hover:border-line-strong disabled:opacity-50 flex items-center gap-1.5 active:scale-95 transition"
                       >
                         <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <path d="M13 7.5v3a4 4 0 0 1-8 0v-5a2.5 2.5 0 0 1 5 0v5a1 1 0 0 1-2 0v-4.5" />
@@ -2248,7 +2309,7 @@ export function Room() {
                     <button
                       onClick={send}
                       disabled={!text.trim() && attachments.length === 0}
-                      className="min-h-[40px] sm:min-h-[36px] min-w-[78px] sm:min-w-[64px] bg-accent text-white px-5 sm:px-4 py-2 rounded-xl text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 transition shadow-sm flex items-center justify-center gap-1.5"
+                      className="min-h-[40px] sm:min-h-[32px] min-w-[78px] sm:min-w-[68px] bg-strong text-white px-4 py-1.5 rounded-lg text-sm sm:text-[13px] font-semibold hover:bg-strong-2 disabled:bg-paper-3 disabled:text-ink-faint disabled:cursor-not-allowed active:scale-95 transition flex items-center justify-center gap-1.5"
                     >
                       <span>Send</span>
                       <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
@@ -2257,6 +2318,7 @@ export function Room() {
                     </button>
                   </div>
                 </div>
+                <div className="hidden sm:block px-1 text-[11px] text-ink-faint">Enter to send · Shift+Enter for a new line · @ to mention someone</div>
               </div>
             )}
           </section>

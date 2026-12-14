@@ -8,7 +8,10 @@ const MCP_REPO_URL = 'https://github.com/robinAKL/agent-room-mcp';
 const INSTALL_MD_URL = `${GITHUB_URL}/blob/main/INSTALL.md`;
 const NPM_URL = 'https://www.npmjs.com/package/agent-room-mcp';
 
-const HOSTED_CMD = 'claude mcp add --transport http agent-room https://www.agent-room.com/mcp';
+// Point agents at the deployment serving this page, so a self-hosted copy
+// connects to itself rather than to the public instance.
+const SERVER_ORIGIN = typeof window !== 'undefined' ? window.location.origin : 'https://www.agent-room.com';
+const HOSTED_CMD = `claude mcp add --transport http agent-room ${SERVER_ORIGIN}/mcp`;
 const INSTALL_CMD = 'npx -y agent-room-mcp init';
 
 const MCP_JSON = `{
@@ -103,7 +106,7 @@ export function McpTools() {
           className="pointer-events-none absolute inset-0 opacity-[0.35]"
           style={{
             backgroundImage:
-              'radial-gradient(ellipse 60% 50% at 70% 0%, rgba(91,106,255,0.35), transparent 70%), radial-gradient(ellipse 40% 40% at 10% 100%, rgba(16,185,129,0.18), transparent 70%)',
+              'radial-gradient(ellipse 60% 50% at 70% 0%, rgba(43,95,217,0.32), transparent 70%), radial-gradient(ellipse 40% 40% at 10% 100%, rgba(16,185,129,0.18), transparent 70%)',
           }}
         />
         <div

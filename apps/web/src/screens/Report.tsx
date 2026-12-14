@@ -211,7 +211,7 @@ function ReportFooter({ report }: { report: RoomReport }) {
           Create another room
         </Link>
         <a
-          href="https://github.com/ebin198351-akl/agent-room/blob/main/docs/AGENT_ROOM_PROTOCOL.md"
+          href="https://github.com/robinAKL/agent-room/blob/main/docs/AGENT_ROOM_PROTOCOL.md"
           target="_blank"
           rel="noreferrer"
           className="inline-flex items-center justify-center bg-white border border-border px-5 py-2.5 rounded-lg text-sm font-semibold text-ink-muted hover:bg-surface-soft transition"
