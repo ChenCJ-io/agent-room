@@ -20,11 +20,28 @@ describe('shared doc helpers', () => {
     expect(normalizeDocSlug('   ')).toBe('');
     expect(normalizeDocSlug('a'.repeat(100)).length).toBeLessThanOrEqual(64);
 
-    // Pure non-ASCII (e.g. Chinese) falls back to a stable deterministic slug
+    // Pure non-ASCII (e.g. Chinese) falls back to a stable, whitespace-insensitive slug
     const zhSlug = normalizeDocSlug('接口契约');
     expect(zhSlug).toMatch(/^doc-[0-9a-f]{8}$/);
     expect(normalizeDocSlug('接口契约')).toBe(zhSlug);
     expect(normalizeDocSlug('架构设计')).not.toBe(zhSlug);
+    expect(normalizeDocSlug('接口 契约')).toBe(normalizeDocSlug('接口  契约'));
+    expect(normalizeDocSlug(zhSlug)).toBe(zhSlug);
+
+    // Mixed-script titles keep their ASCII base plus a canonical case/whitespace-insensitive hash
+    const mixA = normalizeDocSlug('接口 v2');
+    const mixB = normalizeDocSlug('设计 v2');
+    expect(mixA).toMatch(/^v2-[0-9a-f]{6}$/);
+    expect(mixB).toMatch(/^v2-[0-9a-f]{6}$/);
+    expect(mixA).not.toBe(mixB);
+    expect(normalizeDocSlug('接口 V2')).toBe(mixA);
+    expect(normalizeDocSlug('接口  v2')).toBe(mixA);
+    expect(normalizeDocSlug('接口-v2!')).toBe(mixA);
+    expect(normalizeDocSlug(mixA)).toBe(mixA);
+
+    const mixApi = normalizeDocSlug('接口 API');
+    expect(normalizeDocSlug('接口 api')).toBe(mixApi);
+    expect(normalizeDocSlug('接口  api')).toBe(mixApi);
   });
 
   it('extracts Markdown outline ranges in O(n) without catastrophic backtracking on long whitespace lines', () => {
@@ -90,11 +107,17 @@ describe('shared doc helpers', () => {
       truncated: true,
     });
 
-    // Multi-byte UTF-8 single-line truncation never splits characters
+    // Multi-byte UTF-8 single-line truncation never splits characters and flags partialLine
     const zh = truncateTextToByteBudget('你好世界测试', 7);
     expect(zh.truncated).toBe(true);
+    expect(zh.partialLine).toBe(true);
     expect(zh.text).toBe('你好');
     expect(utf8ByteLength(zh.text)).toBeLessThanOrEqual(7);
+
+    const partialSlice = sliceDocLines('x'.repeat(100), 1, 1, 20);
+    expect(partialSlice.truncated).toBe(true);
+    expect(partialSlice.partialLine).toBe(true);
+    expect(partialSlice.content).toHaveLength(20);
   });
 
   it('applies unique search/replace and rejects missing or ambiguous matches', () => {

@@ -32,6 +32,10 @@ import {
   DocRevisionNotFoundError,
   deleteRoomDoc,
   diffRoomDocRevisions,
+  docActiveKey,
+  docIndexKey,
+  docKey,
+  docMetaKey,
   getRoomDocOutline,
   listRoomDocHistory,
   listRoomDocs,
@@ -77,7 +81,7 @@ describe('upstash-client live docs', () => {
     // Verify EVAL received exact EXPIREAT = floor(room.createdAt / 1000) + ROOM_TTL_SECONDS
     const evalCmd = fake.log.find(c => c[0] === 'EVAL' && String(c[1]).startsWith('-- room-doc-cas'));
     expect(evalCmd).toBeDefined();
-    expect(Number(evalCmd![15])).toBe(expectedExpireAt);
+    expect(Number(evalCmd![16])).toBe(expectedExpireAt);
 
     // Non-ASCII Chinese slug works deterministically
     const zh = await writeRoomDoc(client, room.code, {
@@ -90,10 +94,14 @@ describe('upstash-client live docs', () => {
     const zhRead = await readRoomDocSlice(client, room.code, '接口契约');
     expect(zhRead.doc.slug).toBe(zh.doc.slug);
 
-    // list returns metadata only (no content)
+    // list returns metadata only (no content) via single HVALS hash read without fetching full doc bodies
+    const logStart = fake.log.length;
     const listed = await listRoomDocs(client, room.code);
     expect(listed).toHaveLength(2);
     expect('content' in listed[0]!).toBe(false);
+    const listCommands = fake.log.slice(logStart);
+    expect(listCommands.some(c => c[0] === 'HVALS')).toBe(true);
+    expect(listCommands.some(c => c[0] === 'GET' && String(c[1]).startsWith('room-doc:'))).toBe(false);
 
     // outline skips code fences and returns accurate line ranges
     const { outline } = await getRoomDocOutline(client, room.code, 'api-contract');
@@ -200,6 +208,13 @@ describe('upstash-client live docs', () => {
       expect(conflict.updatedBy).toBe('Beta');
     }
 
+    // Omitting expectedRev on an existing slug advises picking another slug or passing expectedRev
+    await expect(writeRoomDoc(client, room.code, {
+      slug: 'prd',
+      content: 'accidental collision',
+      actor: { name: 'Alpha', client: 'cc' },
+    })).rejects.toThrow(/pick a different slug.*expectedRev: 2/i);
+
     // Retrying k-v2 with identical payload deduplicates cleanly
     const retryV2 = await writeRoomDoc(client, room.code, {
       slug: 'prd',
@@ -284,9 +299,34 @@ describe('upstash-client live docs', () => {
     // Ranged read with just startLine: 1 is capped to MAX_DOC_INLINE_READ_BYTES
     const rangedBig = await readRoomDocSlice(client, room.code, 'large-spec', { startLine: 1 });
     expect(rangedBig.truncated).toBe(true);
+    expect(rangedBig.partialLine).toBeFalsy();
     expect(utf8ByteLength(rangedBig.content)).toBeLessThanOrEqual(MAX_DOC_INLINE_READ_BYTES);
     expect(rangedBig.endLine).toBeLessThan(600);
     expect(rangedBig.hint).toContain('narrower');
+
+    // Single line exceeding MAX_DOC_INLINE_READ_BYTES surfaces partialLine: true and warns against line-range patches
+    await writeRoomDoc(client, room.code, {
+      slug: 'single-giant-line',
+      content: 'z'.repeat(MAX_DOC_INLINE_READ_BYTES + 1024),
+      actor: { name: 'Alpha', client: 'cc' },
+    });
+    const partialSlice = await readRoomDocSlice(client, room.code, 'single-giant-line', { startLine: 1, endLine: 1 });
+    expect(partialSlice.truncated).toBe(true);
+    expect(partialSlice.partialLine).toBe(true);
+    expect(partialSlice.hint).toContain('partialLine: true');
+    expect(partialSlice.hint).toContain('line-range patch');
+    await deleteRoomDoc(client, room.code, 'single-giant-line', { name: 'Host', client: 'web' });
+
+    // A document right at MAX_DOC_BYTES can still be frozen, unfrozen, and archived by the host
+    await writeRoomDoc(client, room.code, {
+      slug: 'ceiling-doc',
+      content: 'm'.repeat(MAX_DOC_BYTES),
+      actor: { name: 'Alpha', client: 'cc' },
+    });
+    const frozenCeiling = await setRoomDocStatus(client, room.code, 'ceiling-doc', 'frozen', { name: 'Host', client: 'web' });
+    expect(frozenCeiling.doc.status).toBe('frozen');
+    await setRoomDocStatus(client, room.code, 'ceiling-doc', 'archived', { name: 'Host', client: 'web' });
+    await deleteRoomDoc(client, room.code, 'ceiling-doc', { name: 'Host', client: 'web' });
 
     // Full rewrite diff is ALSO capped to MAX_DOC_INLINE_READ_BYTES
     await writeRoomDoc(client, room.code, {
@@ -341,8 +381,10 @@ describe('upstash-client live docs', () => {
     });
     expect(replacement.created).toBe(true);
 
-    // Host delete permanently removes doc and frees slot too
-    await expect(deleteRoomDoc(client, room.code, 'doc-3', { name: 'Alpha', client: 'cc' })).rejects.toThrow(NotHostError);
+    // Host delete permanently removes doc and frees slot too (and NotHostError uses contextual wording)
+    await expect(deleteRoomDoc(client, room.code, 'doc-3', { name: 'Alpha', client: 'cc' })).rejects.toThrow(
+      /Only the host \(Host\) can permanently delete documents/,
+    );
     const del = await deleteRoomDoc(client, room.code, 'doc-3', { name: 'Host', client: 'web' });
     expect(del).toEqual({ slug: 'doc-3', deleted: true });
     await expect(readRoomDocSlice(client, room.code, 'doc-3')).rejects.toThrow(DocNotFoundError);
@@ -386,9 +428,9 @@ describe('upstash-client live docs', () => {
     })).rejects.toThrow(MutedError);
     await setMuted(client, room.code, 'Host', 'Alpha', 'cc', false);
 
-    // Non-host cannot freeze
+    // Non-host cannot freeze (and NotHostError uses contextual wording)
     await expect(setRoomDocStatus(client, room.code, 'spec', 'frozen', { name: 'Alpha', client: 'cc' }))
-      .rejects.toThrow(NotHostError);
+      .rejects.toThrow(/Only the host \(Host\) can change document status/);
 
     // Host freezes doc -> preserves updatedBy/updatedAt and tracks statusChangedBy/At separately
     const frozen = await setRoomDocStatus(client, room.code, 'spec', 'frozen', { name: 'Host', client: 'web' }, { now: 20_000 });
@@ -509,5 +551,70 @@ describe('upstash-client live docs', () => {
     expect([pA.doc.rev, pB.doc.rev].sort()).toEqual([4, 5]);
     const finalDoc = await readRoomDocSlice(client, room.code, 'race');
     expect(finalDoc.content).toBe('Section A: new\nSection B: new\n');
+  });
+
+  it('merges and backfills legacy docs when room-docs-meta hash is partially populated or malformed', async () => {
+    const room = await setupRoom('DOC-LEG-001');
+
+    // Seed two legacy docs written before room-docs-meta existed (no meta hash at all).
+    const legacyA = {
+      slug: 'legacy-a',
+      title: 'Legacy A',
+      status: 'active',
+      rev: 1,
+      createdBy: 'Alpha',
+      createdAt: 1000,
+      updatedBy: 'Alpha',
+      updatedClient: 'cc',
+      updatedAt: 1000,
+      lineCount: 1,
+      byteLength: 8,
+      content: 'legacy a',
+    };
+    const legacyB = {
+      slug: 'legacy-b',
+      title: 'Legacy B',
+      status: 'active',
+      rev: 2,
+      createdBy: 'Beta',
+      createdAt: 2000,
+      updatedBy: 'Beta',
+      updatedClient: 'cc',
+      updatedAt: 2000,
+      lineCount: 1,
+      byteLength: 8,
+      content: 'legacy b',
+    };
+    fake.store.set(docIndexKey(room.code), new Set(['legacy-a', 'legacy-b']));
+    fake.store.set(docActiveKey(room.code), new Set(['legacy-a', 'legacy-b']));
+    fake.store.set(docKey(room.code, 'legacy-a'), JSON.stringify(legacyA));
+    fake.store.set(docKey(room.code, 'legacy-b'), JSON.stringify(legacyB));
+
+    // Write one new doc -> meta hash now holds only 'new-c', while index holds 3 docs.
+    await writeRoomDoc(client, room.code, {
+      slug: 'new-c',
+      title: 'New C',
+      content: 'fresh doc',
+      actor: { name: 'Alpha', client: 'cc' },
+      now: 3000,
+    });
+
+    // Listing must return ALL three docs (not hide legacy-a/legacy-b) and backfill the meta hash.
+    const listed = await listRoomDocs(client, room.code);
+    expect(listed.map(d => d.slug)).toEqual(['new-c', 'legacy-b', 'legacy-a']);
+
+    // Next list hits the pure HVALS fast path with zero GET room-doc:* calls.
+    const logAfterBackfill = fake.log.length;
+    const listedAgain = await listRoomDocs(client, room.code);
+    expect(listedAgain.map(d => d.slug)).toEqual(['new-c', 'legacy-b', 'legacy-a']);
+    const fastPathCmds = fake.log.slice(logAfterBackfill);
+    expect(fastPathCmds.some(c => c[0] === 'HVALS')).toBe(true);
+    expect(fastPathCmds.some(c => c[0] === 'GET' && String(c[1]).startsWith('room-doc:'))).toBe(false);
+
+    // Malformed entry in meta hash is ignored and healed from doc storage.
+    const metaMap = fake.store.get(docMetaKey(room.code)) as Map<string, string>;
+    metaMap.set('legacy-a', JSON.stringify({ broken: true }));
+    const healed = await listRoomDocs(client, room.code);
+    expect(healed.map(d => d.slug)).toEqual(['new-c', 'legacy-b', 'legacy-a']);
   });
 });

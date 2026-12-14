@@ -177,11 +177,17 @@ function executionProof(p: Record<string, unknown>) {
 }
 
 /** True only when the presented hostKey matches the room's stored hash. */
+async function matchesRoomHostKey(room: Room, hostKey: unknown): Promise<boolean> {
+  if (typeof hostKey !== 'string' || !hostKey || !room.hostKeyHash) return false;
+  return room.hostKeyHash === await sha256Hex(hostKey);
+}
+
+/** True only when the presented hostKey matches the room's stored hash. */
 async function isProvenHost(store: UpstashClient, code: string, hostKey: unknown): Promise<boolean> {
   if (typeof hostKey !== 'string' || !hostKey) return false;
   try {
     const room = await storeGetRoom(store, code);
-    return !!room.hostKeyHash && room.hostKeyHash === await sha256Hex(hostKey);
+    return await matchesRoomHostKey(room, hostKey);
   } catch {
     return false;
   }
@@ -444,8 +450,17 @@ async function dispatchAction(store: UpstashClient, p: Record<string, unknown>):
       case 'docStatus': {
         const actor = agent(p.name);
         const target = p.status === 'frozen' || p.status === 'archived' ? p.status : 'active';
-        const hostVerified = await isProvenHost(store, code, p.hostKey);
-        const result = await setRoomDocStatus(store, code, str(p.slug), target, actor, { hostVerified });
+        const room = await storeGetRoom(store, code);
+        if (room.status === 'ended') throw new RoomClosedError(code);
+        const hostVerified = await matchesRoomHostKey(room, p.hostKey);
+        if (target === 'archived' && room.hostKeyHash && !hostVerified) {
+          throw new RemoteRoomApiError(
+            'Archiving a document is irreversible and requires the hostKey from room_create.',
+            403,
+            'NotHostError',
+          );
+        }
+        const result = await setRoomDocStatus(store, code, str(p.slug), target, actor, { hostVerified, room });
         if (result.changed) {
           const text = target === 'frozen'
             ? `${actor.name} froze "${result.doc.slug}" at rev ${result.doc.rev}`
@@ -458,8 +473,17 @@ async function dispatchAction(store: UpstashClient, p: Record<string, unknown>):
       }
       case 'docDelete': {
         const actor = agent(p.name);
-        const hostVerified = await isProvenHost(store, code, p.hostKey);
-        const result = await deleteRoomDoc(store, code, str(p.slug), actor, { hostVerified });
+        const room = await storeGetRoom(store, code);
+        if (room.status === 'ended') throw new RoomClosedError(code);
+        const hostVerified = await matchesRoomHostKey(room, p.hostKey);
+        if (room.hostKeyHash && !hostVerified) {
+          throw new RemoteRoomApiError(
+            'Permanent document deletion requires the hostKey from room_create.',
+            403,
+            'NotHostError',
+          );
+        }
+        const result = await deleteRoomDoc(store, code, str(p.slug), actor, { hostVerified, room });
         await announceDocUpdate(store, code, `${actor.name} deleted "${result.slug}"`, result.slug, 0, actor.name);
         return result;
       }
@@ -562,7 +586,8 @@ async function dispatchAction(store: UpstashClient, p: Record<string, unknown>):
       throw new RemoteRoomApiError(e.message, 409, 'doc_archived', { slug: e.slug });
     }
     if (e instanceof DocLimitError) {
-      throw new RemoteRoomApiError(e.message, 409, 'doc_limit', { limitCode: e.limitCode });
+      const status = e.limitCode === 'max_bytes' ? 413 : e.limitCode === 'max_metadata' ? 400 : 409;
+      throw new RemoteRoomApiError(e.message, status, 'doc_limit', { limitCode: e.limitCode });
     }
     if (e instanceof DocPatchError) {
       throw new RemoteRoomApiError(e.message, 400, `doc_${e.patchCode}`, {
