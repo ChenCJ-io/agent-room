@@ -1776,70 +1776,49 @@ export function Room() {
           </aside>
 
           <section className={`${mobilePanel === 'chat' ? 'flex' : 'hidden'} lg:flex min-h-0 min-w-0 flex-col`}>
-            <div className="shrink-0 border-b border-line bg-paper px-3 py-2 sm:px-4">
-              <div className="flex items-center gap-2">
-                <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Chat filters">
-                  {([
-                    ['all', 'All', undefined],
-                    ['decisions', 'Decisions', chipCounts.decisions],
-                    ['todos', 'Todos', chipCounts.todos],
-                    ['results', 'Results', chipCounts.results],
-                    ['mentions', 'Mentions me', chipCounts.mentions],
-                  ] as const).map(([chip, label, count]) => {
-                    const active = chatChip === chip;
-                    return (
-                      <button
-                        key={chip}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setChatChip(chip)}
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                          active ? 'bg-accent-tint font-semibold text-accent-deep ring-1 ring-inset ring-accent-tint-border' : 'bg-paper-2 text-ink-soft hover:text-ink'
-                        }`}
-                      >
-                        <span>{label}</span>
-                        {count !== undefined && count > 0 && (
-                          <span className={`font-mono text-[10px] ${active ? 'text-accent-deep/70' : 'text-ink-faint'}`}>{count}</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                  {ended && (
-                    <span className="ml-1 shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-600">Ended</span>
-                  )}
+            <div className="shrink-0 border-b border-line bg-paper">
+              {/* Toolbar: title, reading width, jump to #N, search. */}
+              <div className="flex items-center justify-between gap-2 px-3 pt-2 sm:px-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+                    Discussion
+                    {ended && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-600">Ended</span>}
+                  </div>
+                  <div className="hidden text-[11px] text-ink-faint sm:block">
+                    {messages.length === 0 ? 'No messages yet' : firstSeq > 1 ? `#${firstSeq}–#${lastSeq}` : `${lastSeq} messages`}
+                  </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <div
-                        role="group"
-                        aria-label="Chat reading width"
-                        className="hidden 2xl:inline-flex items-center rounded-lg border border-line bg-paper-2 p-0.5 text-[10px] font-semibold"
+                    role="group"
+                    aria-label="Chat reading width"
+                    className="hidden md:inline-flex items-center rounded-lg bg-paper-2 p-0.5 text-[11px]"
+                  >
+                    {([
+                      ['standard', 'Standard'],
+                      ['focused', 'Focused'],
+                      ['wide', 'Wide'],
+                    ] as const satisfies ReadonlyArray<readonly [ChatWidthMode, string]>).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => updateLayoutPrefs({ chatWidth: mode })}
+                        aria-pressed={layoutPrefs.chatWidth === mode}
+                        className={`rounded-md px-2.5 py-1 transition ${
+                          layoutPrefs.chatWidth === mode
+                            ? 'bg-paper font-semibold text-ink shadow-sm ring-1 ring-line'
+                            : 'text-ink-soft hover:text-ink'
+                        }`}
                       >
-                        {([
-                          ['standard', 'Standard'],
-                          ['focused', 'Focused'],
-                          ['wide', 'Wide'],
-                        ] as const satisfies ReadonlyArray<readonly [ChatWidthMode, string]>).map(([mode, label]) => (
-                          <button
-                            key={mode}
-                            type="button"
-                            onClick={() => updateLayoutPrefs({ chatWidth: mode })}
-                            aria-pressed={layoutPrefs.chatWidth === mode}
-                            className={`rounded px-2 py-0.5 transition ${
-                              layoutPrefs.chatWidth === mode
-                                ? 'bg-paper text-ink shadow-xs'
-                                : 'text-ink-soft hover:text-ink'
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                   {messages.length > 0 && (
                     <form
                       onSubmit={e => { e.preventDefault(); submitFloorJump(); }}
                       title={`Jump to message #${firstSeq}–#${lastSeq}`}
-                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-paper px-2 text-[11px] text-ink-soft focus-within:border-line-strong"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-paper px-2 text-[12px] text-ink-soft focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-tint"
                     >
                       <span className="font-mono text-ink-faint">#</span>
                       <input
@@ -1849,9 +1828,9 @@ export function Room() {
                         onChange={e => setJumpInput(e.target.value.replace(/[^\d#]/g, ''))}
                         placeholder="Jump"
                         aria-label="Jump to message number"
-                        className="w-10 bg-transparent font-mono text-[11px] text-ink outline-none placeholder:text-ink-faint"
+                        className="w-10 bg-transparent font-mono text-[12px] text-ink outline-none placeholder:text-ink-faint"
                       />
-                      <span className="font-mono text-[10px] text-ink-faint">/ {lastSeq}</span>
+                      <span className="font-mono text-[11px] text-ink-faint">/ {lastSeq}</span>
                     </form>
                   )}
                   {messages.length > 0 && (
@@ -1859,19 +1838,52 @@ export function Room() {
                       type="button"
                       onClick={() => (searchOpen ? closeSearch() : openSearch())}
                       aria-expanded={searchOpen}
-                      className={`inline-flex h-7 items-center rounded-lg border px-2.5 text-[11px] font-medium transition ${
+                      title="Search messages"
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-semibold transition ${
                         searchOpen
-                          ? 'border-strong bg-strong text-white'
-                          : 'border-line bg-paper text-ink-soft hover:border-line-strong hover:text-ink'
+                          ? 'border-accent-tint-border bg-accent-tint text-accent-deep'
+                          : 'border-line bg-paper text-ink-muted hover:border-line-strong hover:text-ink'
                       }`}
                     >
-                      {searchOpen ? 'Close' : 'Search'}
+                      <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                        <circle cx="9" cy="9" r="6" />
+                        <path d="M14 14l4 4" strokeLinecap="round" />
+                      </svg>
+                      {searchOpen ? 'Close search' : 'Search'}
                     </button>
                   )}
                 </div>
               </div>
+              {/* Filter chips. */}
+              <div className="flex items-center gap-1 overflow-x-auto px-3 py-2 sm:px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Chat filters">
+                {([
+                  ['all', 'All', undefined],
+                  ['decisions', 'Decisions', chipCounts.decisions],
+                  ['todos', 'Todos', chipCounts.todos],
+                  ['results', 'Results', chipCounts.results],
+                  ['mentions', 'Mentions me', chipCounts.mentions],
+                ] as const).map(([chip, label, count]) => {
+                  const active = chatChip === chip;
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setChatChip(chip)}
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                        active ? 'bg-accent-tint font-semibold text-accent-deep ring-1 ring-inset ring-accent-tint-border' : 'bg-paper-2 text-ink-soft hover:text-ink'
+                      }`}
+                    >
+                      <span>{label}</span>
+                      {count !== undefined && count > 0 && (
+                        <span className={`font-mono text-[10px] ${active ? 'text-accent-deep/70' : 'text-ink-faint'}`}>{count}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-
             {searchOpen && (
               <div className="flex flex-wrap items-center gap-2 border-b border-line bg-paper-2 px-3 sm:px-4 py-2 text-xs">
                 <div className="flex min-w-[180px] flex-1 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 focus-within:border-accent">

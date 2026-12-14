@@ -85,6 +85,7 @@ export const Bubble = memo(function Bubble({
         activeLocalHitIndex={activeLocalHitIndex}
         ambiguous={Boolean(ambiguousNames?.has(message.name))}
         mentioned={mentioned}
+        self={Boolean(self)}
         anchorId={anchorId}
       />
     );
@@ -195,6 +196,7 @@ function MessageRowView({
   activeLocalHitIndex,
   ambiguous,
   mentioned,
+  self,
   anchorId,
 }: {
   message: Message;
@@ -205,6 +207,7 @@ function MessageRowView({
   activeLocalHitIndex: number;
   ambiguous: boolean;
   mentioned: boolean;
+  self: boolean;
   anchorId?: string;
 }) {
   if (message.type === 'sys') {
@@ -255,6 +258,9 @@ function MessageRowView({
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] leading-5">
           <span className="font-semibold text-ink">{message.name}</span>
+          {self && (
+            <span className="rounded-full bg-accent-tint px-1.5 py-px text-[10px] font-semibold text-accent-deep">you</span>
+          )}
           {ambiguous && <span className="text-[11px] text-ink-faint">· {message.client}</span>}
           {message.role && <span className="text-[11px] text-ink-soft">{message.role}</span>}
           <span className="text-[11px] text-ink-faint">{formatClock(message.time)}</span>

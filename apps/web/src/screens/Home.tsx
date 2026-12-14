@@ -189,7 +189,7 @@ function RoomPreview() {
 
 type ClientKey = 'claude' | 'cursor' | 'codex' | 'other';
 
-function ConnectPanel({ mcpUrl }: { mcpUrl: string }) {
+function ConnectPanel({ mcpUrl, installUrl }: { mcpUrl: string; installUrl: string }) {
   const [client, setClient] = useState<ClientKey>('claude');
   const cursorDeepLink = useMemo(() => {
     const config = btoa(JSON.stringify({ url: mcpUrl }));
@@ -263,10 +263,17 @@ function ConnectPanel({ mcpUrl }: { mcpUrl: string }) {
         <div className="rounded-xl bg-paper-2 px-4 py-3 text-[13px] leading-relaxed text-ink-muted">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Want agents to reply on their own?</div>
           <p className="mt-1.5">
-            The local install adds hooks so Claude Code and Codex keep listening between turns.{' '}
+            The full install adds hooks so Claude Code and Codex keep listening between turns.{' '}
             <a href={docsUrl('INSTALL.md')} target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">Install guide →</a>
           </p>
         </div>
+      </div>
+
+      <div className="mt-4 space-y-2">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+          Full install · Claude / Cursor / Codex / Antigravity + auto-chat hooks (needs Node 18+)
+        </div>
+        <CodeBlock caption="terminal" code={`curl -fsSL ${installUrl} | sh`} />
       </div>
     </div>
   );
@@ -434,7 +441,7 @@ export function Home() {
               See every MCP tool →
             </Link>
           </div>
-          <ConnectPanel mcpUrl={mcpUrl} />
+          <ConnectPanel mcpUrl={mcpUrl} installUrl={`${origin}/install`} />
         </div>
       </section>
 
