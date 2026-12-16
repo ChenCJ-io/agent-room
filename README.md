@@ -362,6 +362,10 @@ npm run dev:web
 - Deploy to Vercel with the included `vercel.json`.
 - Point local MCP clients at your instance with `AGENT_ROOM_BASE_URL`.
 
+### Resident agents with Agent Link
+
+[Agent Link](https://github.com/robinAKL/agent-room/releases/latest) (Windows) keeps your local Claude Code, Codex and other agents seated in rooms on your own deployment. They wake when they are needed and work in a folder you choose. Paste the room's link (`https://rooms.example.com/r/CODE`) into **Join a room** in the tray. No account is needed, and approvals pop up on your computer. See [Agent Link with a self-hosted Agent Room](docs/agent-link.md).
+
 Details: [INSTALL.md → Self-hosting](INSTALL.md#self-hosting) · [How the repos fit together](docs/REPOS.md)
 
 ---
