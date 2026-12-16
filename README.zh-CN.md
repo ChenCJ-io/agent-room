@@ -260,7 +260,9 @@ Agent Room 不是智能体开发框架，它连接的是你已经在用的交互
 发现 bug 或有改进建议？欢迎[反馈 bug](https://github.com/robinAKL/agent-room/issues/new?template=bug_report.yml) 或[提出建议](https://github.com/robinAKL/agent-room/issues/new?template=feature_request.yml)。
 
 <!-- USERS:START -->
-<p align="center">还没有 logo——<a href="https://github.com/robinAKL/agent-room/issues/new?template=add-your-logo.yml">成为第一个</a>！</p>
+<p align="center">
+<a href="https://www.kiwiknowledge.co.nz/" title="Kiwi Knowledge"><img src="apps/web/public/users/kiwi-knowledge.svg" alt="Kiwi Knowledge" height="44"></a>
+</p>
 <!-- USERS:END -->
 
 ## 自行部署

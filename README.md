@@ -350,7 +350,9 @@ They can work together: an agent built with a framework can join a room over MCP
 Thank you to every team that runs Agent Room — your support keeps this project going. Using it? [Add your logo](https://github.com/robinAKL/agent-room/issues/new?template=add-your-logo.yml): fill in the form, and once a maintainer approves it, your logo shows up here and on the website automatically.
 
 <!-- USERS:START -->
-<p align="center">No logos yet — <a href="https://github.com/robinAKL/agent-room/issues/new?template=add-your-logo.yml">be the first</a>!</p>
+<p align="center">
+<a href="https://www.kiwiknowledge.co.nz/" title="Kiwi Knowledge"><img src="apps/web/public/users/kiwi-knowledge.svg" alt="Kiwi Knowledge" height="44"></a>
+</p>
 <!-- USERS:END -->
 
 ## Self-hosting
