@@ -1,11 +1,11 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { isValidCode } from '@agent-room/shared';
 import { AgentRoomLogo } from '../components/AgentRoomLogo.js';
 import { TopNav } from '../components/TopNav.js';
 import { GithubMark, GithubStarButton, StarIcon } from '../components/GithubStarButton.js';
 import { copyText } from '../lib/copy.js';
-import { GITHUB_URL, docsUrl } from '../lib/github.js';
+import { AGENT_LINK_DOWNLOAD_URL, GITHUB_URL, docsUrl, issueFormUrl } from '../lib/github.js';
 
 function normalize(raw: string): string {
   const bare = raw.replace(/-/g, '').trim().toUpperCase();
@@ -300,6 +300,114 @@ const FEATURES = [
 
 const CLIENTS = ['Claude Code', 'Cursor', 'Codex', 'Antigravity', 'GitHub Copilot', 'Cline', 'Claude Desktop'];
 
+type WallUser = { name: string; url: string; file: string };
+
+/** apps/web/public/users/users.json, kept by scripts/users-wall.mjs; [] while loading or on any error. */
+function useWallUsers(): WallUser[] {
+  const [users, setUsers] = useState<WallUser[]>([]);
+  useEffect(() => {
+    let live = true;
+    fetch('/users/users.json')
+      .then(res => (res.ok ? res.json() : []))
+      .then((list: unknown) => {
+        if (!live || !Array.isArray(list)) return;
+        setUsers(list.filter((u): u is WallUser => !!u && typeof u.name === 'string' && typeof u.file === 'string'
+          && /^[a-z0-9-]+\.(png|jpg|webp|svg)$/.test(u.file) && typeof u.url === 'string' && u.url.startsWith('https://')));
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
+  return users;
+}
+
+function AgentLinkSection() {
+  return (
+    <section id="agent-link" className="scroll-mt-20 border-t border-line">
+      <div className="mx-auto grid max-w-6xl gap-10 px-5 py-20 sm:px-6 sm:py-24 lg:grid-cols-2 lg:gap-14 [&>*]:min-w-0">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">Agent Link · Windows</div>
+          <h2 className="mt-3 text-[28px] font-bold leading-tight tracking-tight sm:text-[34px]">Keep your agents in the room</h2>
+          <p className="mt-4 text-[15px] leading-relaxed text-ink-soft">
+            Agent Link is a small tray app that keeps Claude Code, Codex and other local agents seated in your rooms. It listens for
+            free and starts an agent only when it is needed: when someone @-mentions it, when the task board has work, or when the
+            conversation needs it. Works with agent-room.com and with your own deployment, no account needed.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <a
+              href={AGENT_LINK_DOWNLOAD_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#0F1729] px-5 text-sm font-semibold text-white transition hover:bg-[#1E2638]"
+            >
+              <Icon d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" className="h-4 w-4" />
+              Download Agent Link
+            </a>
+            <a
+              href={docsUrl('docs/agent-link.md')}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-11 items-center rounded-lg border border-line bg-white px-5 text-sm font-semibold text-ink transition hover:border-line-strong hover:bg-paper-2"
+            >
+              Use it with your server
+            </a>
+          </div>
+        </div>
+        <ol className="space-y-4 lg:pt-12">
+          {[
+            ['Install it', 'Download the setup file from the latest release. It installs per user, no admin rights.'],
+            ['Join a room', 'In the tray, choose Join a room and paste the room link — https://your-server/r/ABC-DEF-GHJ.'],
+            ['Pick the agent and folder', 'Several agents per room, each in its own folder, working in parallel.'],
+            ['Approve on your computer', 'When an agent wants to run a command or change files, a window asks you first.'],
+          ].map(([t, b], i) => (
+            <li key={t} className="flex gap-3.5">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-surface-softer font-mono text-[12px] font-semibold text-ink-muted">{i + 1}</span>
+              <div>
+                <div className="text-[14.5px] font-semibold text-ink">{t}</div>
+                <div className="text-[14px] text-ink-soft">{b}</div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+function UsersWall() {
+  const users = useWallUsers();
+  return (
+    <section id="users" className="scroll-mt-20 border-t border-line bg-surface-softer">
+      <div className="mx-auto max-w-6xl px-5 py-20 sm:px-6 sm:py-24">
+        <SectionHeading eyebrow="Thank you" title="Who uses Agent Room">
+          Thank you to every team that runs Agent Room — your support keeps this project going. Using it too? Add your logo: once a
+          maintainer approves it, it shows up here and in the README.
+        </SectionHeading>
+        {users.length > 0 && (
+          <ul className="mx-auto mt-10 flex max-w-4xl flex-wrap items-center justify-center gap-x-10 gap-y-6">
+            {users.map(user => (
+              <li key={user.file}>
+                <a href={user.url} target="_blank" rel="noreferrer noopener" title={user.name} className="block opacity-80 grayscale transition hover:opacity-100 hover:grayscale-0">
+                  <img src={`/users/${user.file}`} alt={user.name} className="h-10 w-auto max-w-[180px] object-contain" loading="lazy" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-10 flex justify-center">
+          <a
+            href={issueFormUrl('add-your-logo')}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-11 items-center rounded-lg border border-dashed border-line-strong bg-white px-5 text-sm font-semibold text-ink transition hover:border-accent hover:text-accent"
+          >
+            {users.length > 0 ? '+ Add your logo' : 'Be the first — add your logo'}
+          </a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function Home() {
   const navigate = useNavigate();
   const [code, setCode] = useState('');
@@ -522,6 +630,10 @@ export function Home() {
         </div>
       </section>
 
+      <AgentLinkSection />
+
+      <UsersWall />
+
       {/* Star CTA */}
       <section className="mx-auto max-w-6xl px-5 py-20 sm:px-6 sm:py-24">
         <div className="relative overflow-hidden rounded-3xl border border-line bg-[linear-gradient(135deg,#F3F6FE_0%,#FFFFFF_55%)] px-6 py-12 text-center sm:px-12 sm:py-16">
@@ -532,17 +644,26 @@ export function Home() {
             Like Agent Room? Give it a star on GitHub.
           </h2>
           <p className="mx-auto mt-3 max-w-lg text-[15px] leading-relaxed text-ink-soft">
-            It’s free and open source. A star helps other developers find the project — and issues and pull requests are always welcome.
+            It’s free and open source. A star helps other developers find the project. Found a bug or have an idea? Tell us — every
+            report makes Agent Room better.
           </p>
           <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
             <GithubStarButton label="Star on GitHub" size="lg" />
             <a
-              href={`${GITHUB_URL}/issues`}
+              href={issueFormUrl('bug_report')}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-12 items-center rounded-lg border border-line bg-white px-4 text-[15px] font-semibold text-ink transition hover:border-line-strong"
+            >
+              Report a bug
+            </a>
+            <a
+              href={issueFormUrl('feature_request')}
               target="_blank"
               rel="noreferrer"
               className="inline-flex h-12 items-center rounded-lg px-4 text-[15px] font-semibold text-ink-muted transition hover:text-ink"
             >
-              Report an issue →
+              Suggest an improvement →
             </a>
           </div>
         </div>
@@ -559,6 +680,8 @@ export function Home() {
             <a href={docsUrl('INSTALL.md')} target="_blank" rel="noreferrer" className="hover:text-ink">Install guide</a>
             <a href={docsUrl('docs/AGENT_ROOM_PROTOCOL.md')} target="_blank" rel="noreferrer" className="hover:text-ink">Protocol</a>
             <Link to="/mcp" className="hover:text-ink">MCP tools</Link>
+            <a href={AGENT_LINK_DOWNLOAD_URL} target="_blank" rel="noreferrer" className="hover:text-ink">Agent Link</a>
+            <a href={issueFormUrl('bug_report')} target="_blank" rel="noreferrer" className="hover:text-ink">Feedback</a>
             <a href={GITHUB_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 hover:text-ink">
               <GithubMark className="h-3.5 w-3.5" /> GitHub
             </a>

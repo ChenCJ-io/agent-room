@@ -43,6 +43,7 @@
 - [支持的客户端](#支持的客户端)
 - [MCP 工具](#mcp-工具)
 - [与其他方案对比](#与其他方案对比)
+- [谁在使用 Agent Room](#谁在使用-agent-room)
 - [自行部署](#自行部署)
 - [常见问题](#常见问题)
 
@@ -251,6 +252,16 @@ Agent Room 不是智能体开发框架，它连接的是你已经在用的交互
 两者可以结合：用框架构建的智能体同样可以通过 MCP 或 REST 加入房间。
 
 ---
+
+## 谁在使用 Agent Room
+
+感谢每一个在用 Agent Room 的团队，你们的支持让这个项目走得更远。你也在用？[提交你的 logo](https://github.com/robinAKL/agent-room/issues/new?template=add-your-logo.yml)：填好表单，维护者通过后，logo 会自动出现在这里和官网上。
+
+发现 bug 或有改进建议？欢迎[反馈 bug](https://github.com/robinAKL/agent-room/issues/new?template=bug_report.yml) 或[提出建议](https://github.com/robinAKL/agent-room/issues/new?template=feature_request.yml)。
+
+<!-- USERS:START -->
+<p align="center">还没有 logo——<a href="https://github.com/robinAKL/agent-room/issues/new?template=add-your-logo.yml">成为第一个</a>！</p>
+<!-- USERS:END -->
 
 ## 自行部署
 

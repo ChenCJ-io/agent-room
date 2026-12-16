@@ -1,0 +1,74 @@
+# "Who uses Agent Room": a maintainer adds the `logo-approved` label to an "Add your logo" issue, and this job adds
+# the logo to apps/web/public/users, rewrites the README sections, pushes to main (which redeploys the website),
+# thanks the author and closes the issue. The label is the review step: nothing is published without it.
+name: Users wall
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: users-wall
+  cancel-in-progress: false
+
+jobs:
+  add-logo:
+    if: github.event.label.name == 'logo-approved' && contains(github.event.issue.labels.*.name, 'logo-request')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Add the logo
+        id: add
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          printf '%s' "$ISSUE_BODY" > "$RUNNER_TEMP/issue.md"
+          if node scripts/users-wall.mjs add --body "$RUNNER_TEMP/issue.md" --issue "$ISSUE_NUMBER" > "$RUNNER_TEMP/out.json" 2> "$RUNNER_TEMP/err.txt"; then
+            echo "name=$(node -e 'process.stdout.write(require(process.argv[1]).name)' "$RUNNER_TEMP/out.json")" >> "$GITHUB_OUTPUT"
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish
+        if: steps.add.outputs.ok == 'true'
+        env:
+          NAME: ${{ steps.add.outputs.name }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/web/public/users README.md README.zh-CN.md
+          git commit -m "users: add $NAME (#$ISSUE_NUMBER)"
+          git push
+      - name: Thank and close
+        if: steps.add.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "Thank you for supporting Agent Room! 🎉 Your logo is now on the wall in the README and will appear on the website after the next deploy. 感谢支持 Agent Room！"
+          gh issue close "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY"
+      - name: Explain what to fix
+        if: steps.add.outputs.ok == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          {
+            echo "The logo could not be added yet:"
+            echo
+            echo "> $(head -c 500 "$RUNNER_TEMP/err.txt")"
+            echo
+            echo "Please edit the issue to fix it; a maintainer will approve it again."
+          } > "$RUNNER_TEMP/comment.md"
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
+          gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label logo-approved
+          exit 1

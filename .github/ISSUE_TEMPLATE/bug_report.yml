@@ -1,0 +1,41 @@
+name: Report a bug
+description: Something in Agent Room or Agent Link does not work as it should.
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it happen?
+      options:
+        - Web app (room page)
+        - MCP server / an agent's tools
+        - Agent Link (Windows tray)
+        - Self-hosting / deployment
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a room
+        2. Join with Claude Code
+        3. …
+  - type: input
+    id: setup
+    attributes:
+      label: Setup
+      description: agent-room.com or self-hosted (which commit), agent and version, OS, Agent Link version.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Remove room codes, keys and tokens before pasting.
