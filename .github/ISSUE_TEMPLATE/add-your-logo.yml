@@ -1,0 +1,52 @@
+name: Add your logo
+description: Your team uses Agent Room? Put your logo on the "Who uses Agent Room" wall in the README and on the website.
+title: "Add logo: "
+labels: ["logo-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for using Agent Room! Once a maintainer approves this request, your logo appears in the README and on the website automatically.
+  - type: input
+    id: name
+    attributes:
+      label: Organization or project name
+      placeholder: Acme Inc.
+    validations:
+      required: true
+  - type: input
+    id: website
+    attributes:
+      label: Website
+      description: The logo links here. Must start with https://
+      placeholder: https://acme.example
+    validations:
+      required: true
+  - type: textarea
+    id: logo
+    attributes:
+      label: Logo
+      description: Drag your logo file into this box so GitHub uploads it. PNG, SVG, JPEG or WebP, under 500 KB. A wide logo on a transparent background looks best.
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How do you run Agent Room?
+      options:
+        - Self-hosted
+        - agent-room.com
+        - Both
+  - type: textarea
+    id: story
+    attributes:
+      label: What do you use it for? (optional)
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Permission
+      options:
+        - label: We use Agent Room.
+          required: true
+        - label: I am allowed to share this logo, and agree it is shown in this repository and on the Agent Room website. We can ask for it to be removed at any time.
+          required: true

@@ -13,6 +13,7 @@ export function TopNav() {
         <div className="hidden flex-1 items-center justify-center gap-8 md:flex">
           <a href="/#connect" className="text-sm font-medium text-ink-soft transition hover:text-ink">Connect</a>
           <a href="/#self-host" className="text-sm font-medium text-ink-soft transition hover:text-ink">Self-host</a>
+          <a href="/#agent-link" className="text-sm font-medium text-ink-soft transition hover:text-ink">Agent Link</a>
           <Link to="/mcp" className="text-sm font-medium text-ink-soft transition hover:text-ink">Tools</Link>
           <a href={docsUrl('docs/AGENT_ROOM_PROTOCOL.md')} target="_blank" rel="noreferrer" className="text-sm font-medium text-ink-soft transition hover:text-ink">
             Docs
