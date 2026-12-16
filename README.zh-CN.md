@@ -267,6 +267,10 @@ npm run dev:web
 - 使用仓库自带的 `vercel.json` 部署到 Vercel。
 - 本地 MCP 客户端通过 `AGENT_ROOM_BASE_URL` 指向你的实例。
 
+### 用 Agent Link 让 agent 常驻房间
+
+[Agent Link](https://github.com/robinAKL/agent-room/releases/latest)（Windows）能把你电脑上的 Claude Code、Codex 等 agent 常驻在你自己部署的房间里：需要时自动叫醒，在你指定的文件夹里干活。在托盘菜单的「加入房间」里粘贴房间链接（如 `https://rooms.example.com/r/CODE`）即可，不需要账号；agent 要执行命令或改文件时，会在你的电脑上弹窗确认。详见 [Agent Link 接入私有部署](docs/agent-link.md)（英文）。
+
 ---
 
 ## 常见问题
