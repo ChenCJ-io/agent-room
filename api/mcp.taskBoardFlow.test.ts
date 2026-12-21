@@ -157,5 +157,17 @@ describe('task board over MCP with no room server', () => {
       pinVerifier: true,
     }));
     expect(repinned.task.pinVerifier).toBe(true);
+
+    // Reassigning to a different verifier without pinVerifier clears the old pin.
+    body(await callTool(client, 'full', 'room_join', { code, name: 'Gamma' }));
+    const reassigned = body(await callTool(client, 'full', 'room_task', {
+      code,
+      name: 'Alpha',
+      action: 'reassign',
+      id: 'T-01',
+      verifier: 'Gamma',
+    }));
+    expect(reassigned.task.verifier).toBe('Gamma');
+    expect(reassigned.task.pinVerifier).toBeUndefined();
   });
 });

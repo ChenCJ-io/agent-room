@@ -685,11 +685,15 @@ export async function reassignTaskRoles(
     if (newVerifier !== undefined && newVerifier !== task.verifier) {
       audit.push({ by: actor.name, byClient: actor.client, at: now, field: 'verifier', from: task.verifier, to: newVerifier });
     }
+    const verifierChanged = newVerifier !== undefined && !sameAgentName(newVerifier, task.verifier ?? '');
+    const nextPinVerifier = patch.pinVerifier !== undefined
+      ? (patch.pinVerifier ? true : undefined)
+      : verifierChanged ? undefined : task.pinVerifier;
     updated = {
       ...task,
       ...(newOwner !== undefined ? { owner: newOwner, ownerClient: patch.ownerClient } : {}),
       ...(newVerifier !== undefined ? { verifier: newVerifier, verifierClient: patch.verifierClient } : {}),
-      ...(patch.pinVerifier !== undefined ? { pinVerifier: patch.pinVerifier ? true : undefined } : {}),
+      pinVerifier: nextPinVerifier,
       ...(audit.length ? { roleHistory: [...(task.roleHistory ?? []), ...audit] } : {}),
       ...(newVerifier !== undefined && newVerifier !== task.verifier && task.state === 'awaiting_review' ? { reviewRequestedAt: now } : {}),
       updatedAt: now,
@@ -1009,18 +1013,23 @@ export async function updateTask(
     if (patch.pinVerifier === true && !resultingVerifier) {
       throw new TaskStateError(`Cannot pin verifier on ${id} — no verifier is assigned.`);
     }
+    const verifierChanged = verifier !== undefined && !sameAgentName(verifier, task.verifier ?? '');
+    const nextPinVerifier = !resultingVerifier
+      ? undefined
+      : patch.pinVerifier !== undefined
+        ? (patch.pinVerifier ? true : undefined)
+        : verifierChanged ? undefined : task.pinVerifier;
     const updated: Task = {
       ...task,
       ...(patch.title !== undefined && patch.title.trim() ? { title: patch.title.trim() } : {}),
       ...(patch.dod !== undefined ? { dod: patch.dod } : {}),
       ...(patch.requirements !== undefined ? { requirements } : {}),
       ...(verifier !== undefined ? { verifier: verifier || undefined, verifierClient: verifier ? patch.verifierClient : undefined,
-        ...(!verifier ? { pinVerifier: undefined } : {}),
         ...(verifier !== task.verifier ? { roleHistory: [...(task.roleHistory ?? []), {
           by: patch.actor?.name ?? 'system', byClient: patch.actor?.client ?? 'cc', at: now,
           field: 'verifier' as const, from: task.verifier, to: verifier || undefined,
         }], ...(task.state === 'awaiting_review' ? { reviewRequestedAt: now } : {}) } : {}) } : {}),
-      ...(patch.pinVerifier !== undefined ? { pinVerifier: patch.pinVerifier ? true : undefined } : {}),
+      pinVerifier: nextPinVerifier,
       ...(patch.state ? { state: patch.state } : {}),
       updatedAt: now,
     };

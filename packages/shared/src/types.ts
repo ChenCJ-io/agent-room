@@ -483,7 +483,7 @@ export interface TaskWait extends TaskBlock {
 /** One outstanding responsibility notification; a newer assignment supersedes it. */
 export interface TaskNotification {
   id: string;
-  kind: 'review_requested' | 'work_requested' | 'waiting';
+  kind: 'review_requested' | 'work_requested' | 'waiting' | 'verifier_offline';
   target: string;
   targetClient?: ClientKind;
   at: number;

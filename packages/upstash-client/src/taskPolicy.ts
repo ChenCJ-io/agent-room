@@ -51,6 +51,7 @@ export function applyTaskPolicy(board: TaskBoard, previous: TaskBoard, room: Tas
       && old && !same(old.verifier, task.verifier)) {
       task = { ...task, waiting: { ...task.waiting, resumedAt: now, resolution: 'Review reassigned' } };
     }
+    let protectedOfflineOverdue = false;
     if (task.state === 'awaiting_review') {
       const seat = room?.participants.find(p => p.canSpeak !== false
         && same(p.name, task.verifier) && !same(p.name, task.owner));
@@ -69,6 +70,7 @@ export function applyTaskPolicy(board: TaskBoard, previous: TaskBoard, room: Tas
       // while still falling back if the seat leaves the room or lacks required
       // review capabilities.
       const protectOffline = seat?.client === 'web' || task.pinVerifier === true;
+      protectedOfflineOverdue = offline && overdue && protectOffline;
       const replace = !valid || gaps.length > 0
         || (offline && overdue && !protectOffline && (!task.waiting || task.waiting.resumedAt !== undefined));
       const replacement = room && replace ? pickTaskReviewer(room, { ...board, tasks: [...tasks, ...board.tasks.slice(tasks.length)] }, task, now) : undefined;
@@ -90,7 +92,7 @@ export function applyTaskPolicy(board: TaskBoard, previous: TaskBoard, room: Tas
       if (task.reviewStatus !== status) task = { ...task, reviewStatus: status };
     }
     const waiting = task.waiting && task.waiting.resumedAt === undefined;
-    let kind: 'review_requested' | 'work_requested' | 'waiting' | undefined;
+    let kind: 'review_requested' | 'work_requested' | 'waiting' | 'verifier_offline' | undefined;
     let target: string | undefined;
     let targetClient = task.ownerClient;
     if (waiting && (!old?.waiting || old.waiting.resumedAt !== undefined || task.waiting!.at !== old.waiting.at
@@ -103,6 +105,15 @@ export function applyTaskPolicy(board: TaskBoard, previous: TaskBoard, room: Tas
       && (old?.state !== 'awaiting_review' || !same(old.verifier, task.verifier) || old.verifierClient !== task.verifierClient
         || old.reviewStatus === 'waiting_for_capability' || old.reviewRequestedAt !== task.reviewRequestedAt || (old.waiting && old.waiting.resumedAt === undefined))) {
       kind = 'review_requested'; target = task.verifier; targetClient = task.verifierClient;
+    } else if (!waiting && task.state === 'awaiting_review' && task.verifier && task.reviewStatus === 'verifier_offline'
+      && protectedOfflineOverdue && room?.createdBy
+      && (old?.notification?.kind !== 'verifier_offline' || !same(old.notification.target, room.createdBy)
+        || old.reviewRequestedAt !== task.reviewRequestedAt || !same(old.verifier, task.verifier))) {
+      // Escalate once to the host when a protected review (human or pinned) has
+      // been offline past the review timeout, so a review cannot silently stall
+      // forever without host visibility.
+      kind = 'verifier_offline'; target = room.createdBy;
+      targetClient = room.participants.find(p => same(p.name, room.createdBy))?.client;
     } else if (!waiting && !task.execution?.decisionRequired && task.owner && ((old?.state === 'awaiting_review' && ['in_progress', 'rejected'].includes(task.state))
       || (old?.state === 'blocked' && task.state === 'in_progress') || (old && old.owner !== task.owner && task.state === 'in_progress')
       || (task.execution?.recoveryRequired && !old?.execution?.recoveryRequired && task.state === 'in_progress'))) {
@@ -116,7 +127,8 @@ export function applyTaskPolicy(board: TaskBoard, previous: TaskBoard, room: Tas
       const notice = task.notification;
       const current = notice.kind === 'review_requested' ? task.state === 'awaiting_review' && task.reviewStatus !== 'waiting_for_capability' && !waiting && same(task.verifier, notice.target)
         : notice.kind === 'work_requested' ? ['in_progress', 'rejected'].includes(task.state) && !task.execution?.decisionRequired && !waiting && same(task.owner, notice.target)
-          : !!waiting;
+          : notice.kind === 'verifier_offline' ? task.state === 'awaiting_review' && task.reviewStatus === 'verifier_offline' && !waiting
+            : !!waiting;
       if (!current) task = { ...task, notification: undefined };
     }
     if (task !== original) changed = true;

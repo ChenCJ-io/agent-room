@@ -718,7 +718,18 @@ function AssignPanel({ agents, task, busy, onCancel, onSubmit }: {
   return (
     <div className="mt-3 space-y-2 rounded-lg border border-border bg-surface-softer p-2.5">
       <AgentSelect id={`owner-${task.id}`} label="Owner" value={owner} onChange={setOwner} agents={agents} anyLabel="Leave unchanged" />
-      <AgentSelect id={`verifier-${task.id}`} label="Verifier" value={verifier} onChange={setVerifier} agents={agents} anyLabel="Leave unchanged" />
+      <AgentSelect
+        id={`verifier-${task.id}`}
+        label="Verifier"
+        value={verifier}
+        onChange={next => {
+          setVerifier(next);
+          if (next && next !== task.verifier) setPinVerifier(false);
+          else if (!next) setPinVerifier(Boolean(task.pinVerifier));
+        }}
+        agents={agents}
+        anyLabel="Leave unchanged"
+      />
       {resultVerifier && (
         <label className="flex items-center gap-2 text-[11px] font-medium text-ink-muted">
           <input
