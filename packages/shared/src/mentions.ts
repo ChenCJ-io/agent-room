@@ -35,12 +35,14 @@ const ASCII_HANDLE_CONT_RE = /[A-Za-z0-9_-]/;
 export function mentionedAgents(text: string, agentNames: readonly string[]): string[] {
   if (!text || agentNames.length === 0) return [];
   const candidates = agentNames
-    .map(raw => ({ raw, trimmed: raw.trim() }))
+    .map(raw => {
+      const trimmed = raw.trim();
+      return { raw, trimmed, lower: trimmed.toLowerCase() };
+    })
     .filter(c => c.trimmed.length > 0)
     .sort((a, b) => b.trimmed.length - a.trimmed.length);
   if (candidates.length === 0) return [];
 
-  const lowerText = text.toLowerCase();
   const matched = new Set<string>();
   let pos = 0;
   while (pos < text.length) {
@@ -51,20 +53,23 @@ export function mentionedAgents(text: string, agentNames: readonly string[]): st
       continue;
     }
     const afterAt = at + 1;
-    let chosen: { raw: string; trimmed: string } | undefined;
+    let chosen: { raw: string; trimmed: string; lower: string } | undefined;
     for (const c of candidates) {
       if (chosen && c.trimmed.length < chosen.trimmed.length) break;
       const end = afterAt + c.trimmed.length;
       if (end > text.length) continue;
-      if (lowerText.slice(afterAt, end) !== c.trimmed.toLowerCase()) continue;
+      // Slice `text` directly rather than a pre-lowercased copy: Unicode
+      // lowercasing can change UTF-16 length (e.g. 'İ' -> 'i̇') and shift indices.
+      const slice = text.slice(afterAt, end);
+      if (slice.toLowerCase() !== c.lower) continue;
       if (end < text.length && ASCII_HANDLE_CONT_RE.test(text[end]!)) continue;
-      if (!chosen || text.slice(afterAt, end) === c.trimmed) {
+      if (!chosen || slice === c.trimmed) {
         chosen = c;
-        if (text.slice(afterAt, end) === c.trimmed) break;
+        if (slice === c.trimmed) break;
       }
     }
     if (chosen) {
-      matched.add(chosen.trimmed.toLowerCase());
+      matched.add(chosen.lower);
       pos = afterAt + chosen.trimmed.length;
     } else {
       pos = afterAt;
@@ -127,11 +132,22 @@ function nameVariants(name: string): string[] {
  * Suffixed seats match a bare mention too. Waking one agent too many costs a
  * turn; missing the message that was meant for you costs the meeting.
  */
-export function wakesAgent(message: AddressableMessage, selfName: string): boolean {
+export function wakesAgent(
+  message: AddressableMessage,
+  selfName: string,
+  roster?: readonly string[],
+): boolean {
   if (!selfName.trim()) return false;
   const variants = nameVariants(selfName.trim());
   const target = message.metadata?.targetAgentName?.trim();
   if (target && variants.some(v => v.toLowerCase() === target.toLowerCase())) return true;
+  if (roster && roster.length > 0) {
+    // Pass the full room roster into mentionedAgents so longest-match applies
+    // (e.g. `@Claude (2)` resolves to `Claude (2)` without waking `Claude`).
+    const candidates = [...new Set([...roster, ...variants])];
+    const mentioned = mentionedAgents(message.text ?? '', candidates);
+    return mentioned.some(name => variants.some(v => v.toLowerCase() === name.trim().toLowerCase()));
+  }
   return mentionedAgents(message.text ?? '', variants).length > 0;
 }
 

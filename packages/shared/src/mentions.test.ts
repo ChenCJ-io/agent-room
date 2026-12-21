@@ -69,6 +69,11 @@ describe('mentionedAgents', () => {
     expect(mentionedAgents('@Claude (2) take T-02', ['Claude', 'Claude (2)'])).toEqual(['Claude (2)']);
     expect(mentionedAgents('@claude (2) take T-02', ['claude', 'Claude (2)'])).toEqual(['Claude (2)']);
   });
+
+  it('handles Unicode characters whose lowercase form changes UTF-16 length', () => {
+    expect(mentionedAgents('İstanbul @Alex please', ['Alex'])).toEqual(['Alex']);
+    expect(mentionedAgents('İİİ @Claude and @GPT', ['Claude', 'GPT'])).toEqual(['Claude', 'GPT']);
+  });
 });
 
 describe('hasMentionSyntax', () => {
@@ -142,6 +147,16 @@ describe('wakesAgent', () => {
   it('is not fooled by a longer handle sharing the same prefix', () => {
     expect(wakesAgent(m('@Alex-Bot can you take this?'), 'Alex')).toBe(false);
     expect(wakesAgent(m('请@Alex看下这个问题'), 'Alex')).toBe(true);
+    expect(wakesAgent(m('İstanbul @Alex please'), 'Alex')).toBe(true);
+  });
+
+  it('uses the room roster when provided so @Claude (2) does not wake Claude', () => {
+    const roster = ['Claude', 'Claude (2)'];
+    expect(wakesAgent(m('@Claude (2) take it'), 'Claude', roster)).toBe(false);
+    expect(wakesAgent(m('@Claude (2) take it'), 'Claude (2)', roster)).toBe(true);
+    // Bare @Claude still wakes a suffixed reconnect seat.
+    expect(wakesAgent(m('@Claude ping'), 'Claude (2)', roster)).toBe(true);
+    expect(wakesAgent(m('@小助手Pro 查一下'), '小助手', ['小助手', '小助手Pro'])).toBe(false);
   });
 
   it('needs a name to match against', () => {
