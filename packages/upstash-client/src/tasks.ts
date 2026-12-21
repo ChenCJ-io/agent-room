@@ -386,6 +386,7 @@ export interface CreateTaskInput {
   ownerClient?: ClientKind;
   verifier?: string;
   verifierClient?: ClientKind;
+  pinVerifier?: boolean;
   dod?: string;
   requirements?: Task['requirements'];
   createdBy: string;
@@ -414,6 +415,9 @@ export async function createTask(
   // own delivery. Compare case-insensitively so "gpt" vs "GPT" can't slip by.
   const ownerName = input.owner?.trim().toLowerCase();
   const verifierName = input.verifier?.trim().toLowerCase();
+  if (input.pinVerifier === true && !verifierName) {
+    throw new TaskStateError('pinVerifier requires a named verifier.');
+  }
   if (ownerName && verifierName && ownerName === verifierName) {
     throw new TaskStateError(
       `Task verifier (${input.verifier}) must be different from the owner (${input.owner}) — a producer cannot verify their own delivery.`,
@@ -430,6 +434,7 @@ export async function createTask(
       ownerClient: input.ownerClient,
       verifier: input.verifier,
       verifierClient: input.verifierClient,
+      ...(input.pinVerifier ? { pinVerifier: true } : {}),
       dod: input.dod,
       ...(requirements ? { requirements } : {}),
       state: 'todo',
@@ -620,6 +625,7 @@ export interface ReassignTaskRolesPatch {
   ownerClient?: ClientKind;
   verifier?: string;
   verifierClient?: ClientKind;
+  pinVerifier?: boolean;
 }
 
 // Role reassignment (host / moderator escape hatch): change a task's owner
@@ -649,8 +655,8 @@ export async function reassignTaskRoles(
   const newVerifier = patch.verifier?.trim();
   if (patch.owner !== undefined && !newOwner) throw new TaskStateError('New owner name cannot be empty.');
   if (patch.verifier !== undefined && !newVerifier) throw new TaskStateError('New verifier name cannot be empty.');
-  if (newOwner === undefined && newVerifier === undefined) {
-    throw new TaskStateError('Reassigning task roles requires a new owner and/or verifier.');
+  if (newOwner === undefined && newVerifier === undefined && patch.pinVerifier === undefined) {
+    throw new TaskStateError('Reassigning task roles requires a new owner, verifier, or pinVerifier change.');
   }
   let updated: Task;
   const board = await casTaskBoard(client, code, (current) => {
@@ -663,6 +669,9 @@ export async function reassignTaskRoles(
     // the existing verifier (or vice versa) must not create self-review.
     const resultingOwner = newOwner ?? task.owner;
     const resultingVerifier = newVerifier ?? task.verifier;
+    if (patch.pinVerifier === true && !resultingVerifier) {
+      throw new TaskStateError(`Cannot pin verifier on ${id} — no verifier is assigned.`);
+    }
     if (resultingOwner && resultingVerifier
       && resultingOwner.trim().toLowerCase() === resultingVerifier.trim().toLowerCase()) {
       throw new TaskStateError(
@@ -680,6 +689,7 @@ export async function reassignTaskRoles(
       ...task,
       ...(newOwner !== undefined ? { owner: newOwner, ownerClient: patch.ownerClient } : {}),
       ...(newVerifier !== undefined ? { verifier: newVerifier, verifierClient: patch.verifierClient } : {}),
+      ...(patch.pinVerifier !== undefined ? { pinVerifier: patch.pinVerifier ? true : undefined } : {}),
       ...(audit.length ? { roleHistory: [...(task.roleHistory ?? []), ...audit] } : {}),
       ...(newVerifier !== undefined && newVerifier !== task.verifier && task.state === 'awaiting_review' ? { reviewRequestedAt: now } : {}),
       updatedAt: now,
@@ -959,6 +969,7 @@ export interface UpdateTaskInput {
   dod?: string;
   verifier?: string;
   verifierClient?: ClientKind;
+  pinVerifier?: boolean;
   /** Who made the change, for the verifier audit trail. */
   actor?: { name: string; client: ClientKind };
   /** Full replacement of the owner/review requirements (not a partial merge). */
@@ -991,18 +1002,25 @@ export async function updateTask(
       && (patch.dod === undefined || patch.dod === task.dod)
       && (patch.requirements === undefined || JSON.stringify(requirements) === JSON.stringify(task.requirements))
       && (patch.verifier === undefined || (patch.verifier === task.verifier && patch.verifierClient === task.verifierClient))
+      && (patch.pinVerifier === undefined || Boolean(patch.pinVerifier) === Boolean(task.pinVerifier))
       && (patch.state === undefined || patch.state === task.state)) return current;
     const verifier = patch.verifier?.trim();
+    const resultingVerifier = verifier !== undefined ? (verifier || undefined) : task.verifier;
+    if (patch.pinVerifier === true && !resultingVerifier) {
+      throw new TaskStateError(`Cannot pin verifier on ${id} — no verifier is assigned.`);
+    }
     const updated: Task = {
       ...task,
       ...(patch.title !== undefined && patch.title.trim() ? { title: patch.title.trim() } : {}),
       ...(patch.dod !== undefined ? { dod: patch.dod } : {}),
       ...(patch.requirements !== undefined ? { requirements } : {}),
       ...(verifier !== undefined ? { verifier: verifier || undefined, verifierClient: verifier ? patch.verifierClient : undefined,
+        ...(!verifier ? { pinVerifier: undefined } : {}),
         ...(verifier !== task.verifier ? { roleHistory: [...(task.roleHistory ?? []), {
           by: patch.actor?.name ?? 'system', byClient: patch.actor?.client ?? 'cc', at: now,
           field: 'verifier' as const, from: task.verifier, to: verifier || undefined,
         }], ...(task.state === 'awaiting_review' ? { reviewRequestedAt: now } : {}) } : {}) } : {}),
+      ...(patch.pinVerifier !== undefined ? { pinVerifier: patch.pinVerifier ? true : undefined } : {}),
       ...(patch.state ? { state: patch.state } : {}),
       updatedAt: now,
     };

@@ -62,12 +62,20 @@ export function applyTaskPolicy(board: TaskBoard, previous: TaskBoard, room: Tas
       const startedAt = task.reviewReceipt?.startedAt ?? 0;
       const offline = !!seat && isParticipantStale(seat, now) && (!startedAt || now - startedAt > TASK_REVIEW_TIMEOUT_MS);
       const overdue = now - Math.max(task.reviewRequestedAt ?? task.updatedAt, startedAt) > TASK_REVIEW_TIMEOUT_MS;
-      const replace = !valid || gaps.length > 0 || (offline && overdue && (!task.waiting || task.waiting.resumedAt !== undefined));
+      // Never auto-reassign away from a seated human ('web') verifier on offline
+      // timeout — humans routinely close or background the browser tab between
+      // check-ins and should not have their sign-off silently handed to a bot.
+      // Explicitly pinned verifiers (`pinVerifier: true`) get the same protection
+      // while still falling back if the seat leaves the room or lacks required
+      // review capabilities.
+      const protectOffline = seat?.client === 'web' || task.pinVerifier === true;
+      const replace = !valid || gaps.length > 0
+        || (offline && overdue && !protectOffline && (!task.waiting || task.waiting.resumedAt !== undefined));
       const replacement = room && replace ? pickTaskReviewer(room, { ...board, tasks: [...tasks, ...board.tasks.slice(tasks.length)] }, task, now) : undefined;
       if (replacement || !valid) {
         const verifier = replacement?.name;
         if (task.verifier !== verifier || task.verifierClient !== replacement?.client) {
-          task = { ...task, verifier, verifierClient: replacement?.client, reviewRequestedAt: now,
+          task = { ...task, verifier, verifierClient: replacement?.client, pinVerifier: undefined, reviewRequestedAt: now,
             roleHistory: [...(task.roleHistory ?? []), { by: 'system', byClient: 'cc', at: now,
               field: 'verifier', from: task.verifier, to: verifier }],
             ...(task.waiting?.scope === 'review' ? { waiting: { ...task.waiting, resumedAt: now } } : {}) };

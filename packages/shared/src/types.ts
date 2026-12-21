@@ -572,6 +572,12 @@ export interface Task {
   // cc agent may verify (still never the owner).
   verifier?: string;
   verifierClient?: ClientKind;
+  // When true, applyTaskPolicy keeps the designated verifier assigned even if
+  // their seat goes stale past TASK_REVIEW_TIMEOUT_MS (surfacing
+  // reviewStatus: 'verifier_offline' instead of silently handing the review to
+  // another peer). Seated human ('web') verifiers are always protected from
+  // offline timeout auto-reassignment regardless of this flag.
+  pinVerifier?: boolean;
   dod?: string;          // definition of done / acceptance criteria
   state: TaskState;
   subtasks?: SubTask[];  // optional breakdown; self-ticked, not evidence-gated

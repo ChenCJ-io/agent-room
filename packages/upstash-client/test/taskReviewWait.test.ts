@@ -162,6 +162,101 @@ describe('review assignment and recoverable notifications', () => {
     expect(moved.verifier).toBe('Other');
     expect(moved.notification).toMatchObject({ kind: 'review_requested', target: 'Other' });
   });
+
+  it('never auto-reassigns a seated human (web) verifier on offline timeout', async () => {
+    room.participants.push({ ...room.participants[0]!, name: 'Robin', joinedAt: 9 });
+    await saveRoom();
+    const { task } = await submit('Robin');
+    expect(task).toMatchObject({ verifier: 'Robin', verifierClient: 'web', reviewStatus: 'assigned' });
+
+    const stale = Date.now() - 60 * 60 * 1000;
+    room.participants = room.participants.map(p => p.name === 'Robin' ? { ...p, lastSeenAt: stale } : p);
+    await saveRoom();
+    const board = (await getTaskBoard(client, code))!;
+    board.tasks[0]!.reviewRequestedAt = stale;
+    await client.command(['SET', `task-board:${code}`, JSON.stringify(board)]);
+
+    await reconcileTaskReviews(client, code);
+    const held = (await getTaskBoard(client, code))!.tasks[0]!;
+    expect(held.verifier).toBe('Robin');
+    expect(held.verifierClient).toBe('web');
+    expect(held.reviewStatus).toBe('verifier_offline');
+    expect(held.roleHistory ?? []).toHaveLength(0);
+
+    // Once Robin returns online, reviewStatus flips back to assigned without losing the seat.
+    room.participants = room.participants.map(p => p.name === 'Robin' ? { ...p, lastSeenAt: Date.now() } : p);
+    await saveRoom();
+    await reconcileTaskReviews(client, code);
+    const back = (await getTaskBoard(client, code))!.tasks[0]!;
+    expect(back.verifier).toBe('Robin');
+    expect(back.reviewStatus).toBe('assigned');
+  });
+
+  it('keeps a pinned agent verifier across offline timeout until unpinned or removed', async () => {
+    await expect(createTask(client, code, { title: 'Bad pin', owner: owner.name, pinVerifier: true, createdBy: owner.name }))
+      .rejects.toThrow(/pinVerifier/);
+
+    await createTask(client, code, {
+      title: 'Specialist review',
+      owner: owner.name,
+      ownerClient: 'cc',
+      verifier: reviewer.name,
+      verifierClient: 'cc',
+      pinVerifier: true,
+      createdBy: owner.name,
+    });
+    await claimTask(client, code, 'T-01', owner);
+    await submitTask(client, code, 'T-01', owner, evidence);
+
+    const stale = Date.now() - 60 * 60 * 1000;
+    room.participants = room.participants.map(p => p.name === 'Reviewer' ? { ...p, lastSeenAt: stale } : p);
+    await saveRoom();
+    const board = (await getTaskBoard(client, code))!;
+    board.tasks[0]!.reviewRequestedAt = stale;
+    await client.command(['SET', `task-board:${code}`, JSON.stringify(board)]);
+
+    // Still pinned: stays assigned to Reviewer with verifier_offline status.
+    await reconcileTaskReviews(client, code);
+    const pinned = (await getTaskBoard(client, code))!.tasks[0]!;
+    expect(pinned.verifier).toBe('Reviewer');
+    expect(pinned.pinVerifier).toBe(true);
+    expect(pinned.reviewStatus).toBe('verifier_offline');
+
+    // If the pinned verifier actually leaves the room, replacement still runs and clears pinVerifier.
+    room.participants = room.participants.filter(p => p.name !== 'Reviewer');
+    await saveRoom();
+    await reconcileTaskReviews(client, code);
+    const replaced = (await getTaskBoard(client, code))!.tasks[0]!;
+    expect(replaced.verifier).toBe('Other');
+    expect(replaced.pinVerifier).toBeUndefined();
+    expect(replaced.reviewStatus).toBe('assigned');
+  });
+
+  it('allows unpinning a verifier via updateTask or reassignTaskRoles to restore offline failover', async () => {
+    await createTask(client, code, {
+      title: 'Toggleable pin',
+      owner: owner.name,
+      ownerClient: 'cc',
+      verifier: reviewer.name,
+      verifierClient: 'cc',
+      pinVerifier: true,
+      createdBy: owner.name,
+    });
+    await claimTask(client, code, 'T-01', owner);
+    await submitTask(client, code, 'T-01', owner, evidence);
+
+    const stale = Date.now() - 60 * 60 * 1000;
+    room.participants = room.participants.map(p => p.name === 'Reviewer' ? { ...p, lastSeenAt: stale } : p);
+    await saveRoom();
+    const board = (await getTaskBoard(client, code))!;
+    board.tasks[0]!.reviewRequestedAt = stale;
+    await client.command(['SET', `task-board:${code}`, JSON.stringify(board)]);
+
+    await reassignTaskRoles(client, code, 'T-01', { pinVerifier: false }, owner);
+    const moved = (await getTaskBoard(client, code))!.tasks[0]!;
+    expect(moved.pinVerifier).toBeUndefined();
+    expect(moved.verifier).toBe('Other');
+  });
 });
 
 describe('explicit waits and review receipts', () => {
