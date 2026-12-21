@@ -30,11 +30,11 @@ function installFakeRedis(seed: Record<string, string> = {}): Map<string, string
     else if (op === 'DEL') { result = store.delete(key) ? 1 : 0; }
     else if (op === 'EVAL' && String(args[1]).startsWith('-- room-cas')) {
       const evalKey = String(args[3]);
-      const expected = String(args[4]);
+      const expectedVersion = Number(args[4]);
       const next = String(args[5]);
       const cur = store.has(evalKey) ? store.get(evalKey) : undefined;
       if (cur === undefined) result = -1;
-      else if (cur !== expected) result = 0;
+      else if (Number((JSON.parse(cur) as { version?: number }).version) !== expectedVersion) result = 0;
       else { store.set(evalKey, next); result = 1; }
     }
     return new Response(JSON.stringify({ result }), { headers: { 'Content-Type': 'application/json' } });

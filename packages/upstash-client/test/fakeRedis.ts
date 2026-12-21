@@ -131,11 +131,12 @@ function docCas(store: Map<string, Value>, cmd: unknown[]): number {
 
 function roomCas(store: Map<string, Value>, cmd: unknown[]): number {
   const evalKey = String(cmd[3]);
-  const expected = String(cmd[4]);
+  const expectedVersion = Number(cmd[4]);
   const next = String(cmd[5]);
   const cur = str(store, evalKey);
   if (cur === null) return -1;
-  if (cur !== expected) return 0;
+  const parsed = JSON.parse(cur) as { version?: number };
+  if (Number(parsed.version) !== expectedVersion) return 0;
   store.set(evalKey, next);
   return 1;
 }

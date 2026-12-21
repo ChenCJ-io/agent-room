@@ -14,7 +14,7 @@ If you come back to harden this into production, this file is the starting check
 
 - **Spec §12.3:** "uses a small Lua script via Upstash's `/pipeline` endpoint to `GET + compare version + SET` atomically."
 - **Original reality:** `packages/upstash-client/src/rooms.ts` implemented a plain `GET` + `SET KEEPTTL` loop with a 3-attempt retry, so concurrent presence heartbeats could overwrite host mute, kick, mode-switch, or end-room writes.
-- **Resolved:** `casRoom` now commits via `ROOM_CAS_SCRIPT` (`EVAL` comparing the exact previously read JSON before `SET ... KEEPTTL`, retrying up to 6 attempts on conflict and throwing `RoomNotFoundError` if the key expired), and `api/_mcpRoomClient.ts`'s `setListenUntil` no longer issues a redundant `updatePresence` room write.
+- **Resolved:** `casRoom` now commits via the shared `ROOM_CAS_SCRIPT` (`EVAL` decoding `room.version` via `cjson.decode` before `SET ... KEEPTTL`, with jittered backoff up to 6 attempts on conflict and `RoomNotFoundError` if the key expired), reused by `packages/room-persistence/src/redis.ts`. `api/_mcpRoomClient.ts`'s `setListenUntil` no longer issues a redundant `updatePresence` room write.
 
 ## 3. Participants tab not implemented — resolved
 

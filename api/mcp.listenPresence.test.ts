@@ -26,7 +26,7 @@ describe('MCP setListenUntil room write count', () => {
           if (args[0] === 'EVAL' && String(args[1]).startsWith('-- room-cas')) {
             const cur = data.get(args[3]!);
             if (cur === undefined) return -1;
-            if (cur !== args[4]) return 0;
+            if (Number((JSON.parse(cur) as { version?: number }).version) !== Number(args[4])) return 0;
             data.set(args[3]!, args[5]!);
             return 1;
           }

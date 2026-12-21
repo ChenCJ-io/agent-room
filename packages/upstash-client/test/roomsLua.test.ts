@@ -132,12 +132,12 @@ describe.skipIf(!hasRedisServer())('ROOM_CAS_SCRIPT on real redis-server', () =>
     const staleWrite = JSON.stringify({ code: 'X', version: 2, status: 'active' });
 
     // -1 when key does not exist (never resurrects expired room without TTL)
-    expect(await redisCmd(host, port, ['EVAL', ROOM_CAS_SCRIPT, '1', key, v1, v2])).toBe(-1);
+    expect(await redisCmd(host, port, ['EVAL', ROOM_CAS_SCRIPT, '1', key, '1', v2])).toBe(-1);
     expect(await redisCmd(host, port, ['GET', key])).toBeNull();
 
-    // Seed room with a finite TTL and commit matching CAS
+    // Seed room with a finite TTL and commit matching version CAS
     await redisCmd(host, port, ['SET', key, v1, 'EX', '3600']);
-    expect(await redisCmd(host, port, ['EVAL', ROOM_CAS_SCRIPT, '1', key, v1, v2])).toBe(1);
+    expect(await redisCmd(host, port, ['EVAL', ROOM_CAS_SCRIPT, '1', key, '1', v2])).toBe(1);
     expect(await redisCmd(host, port, ['GET', key])).toBe(v2);
 
     // KEEPTTL preserved the original expiry
@@ -145,8 +145,8 @@ describe.skipIf(!hasRedisServer())('ROOM_CAS_SCRIPT on real redis-server', () =>
     expect(ttl).toBeGreaterThan(0);
     expect(ttl).toBeLessThanOrEqual(3600);
 
-    // 0 on stale CAS attempt — value stays at v2
-    expect(await redisCmd(host, port, ['EVAL', ROOM_CAS_SCRIPT, '1', key, v1, staleWrite])).toBe(0);
+    // 0 on stale version CAS attempt — value stays at v2
+    expect(await redisCmd(host, port, ['EVAL', ROOM_CAS_SCRIPT, '1', key, '1', staleWrite])).toBe(0);
     expect(await redisCmd(host, port, ['GET', key])).toBe(v2);
   });
 });

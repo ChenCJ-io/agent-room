@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AVATAR_PALETTE, type Room } from '@agent-room/shared';
 import {
   createClient, createRoom, getRoom, RoomNotFoundError, RoomClosedError, casRoom, ConcurrencyError,
-  joinRoom, updateRoomTopic, NotHostError, setReplyMode, setMuted, endRoom, setListenUntil,
+  joinRoom, updateRoomTopic, NotHostError, setReplyMode, setMuted, endRoom, setListenUntil, updatePresence,
   ROOM_CAS_SCRIPT,
 } from '../src/index.js';
 
@@ -95,7 +95,7 @@ describe('casRoom', () => {
     expect(evalCmd[1]).toBe(ROOM_CAS_SCRIPT);
     expect(evalCmd[2]).toBe('1');
     expect(evalCmd[3]).toBe('room:A');
-    expect(evalCmd[4]).toBe(JSON.stringify(base));
+    expect(evalCmd[4]).toBe('3');
   });
 
   it('retries when mutator throws ConcurrencyError and succeeds on a later attempt', async () => {
@@ -145,7 +145,7 @@ describe('casRoom', () => {
         return mockResp({ result: raw });
       }
       if (cmd[0] === 'EVAL') {
-        const expected = cmd[4]!;
+        const expectedVersion = Number(cmd[4]!);
         const next = cmd[5]!;
         const nextParsed = JSON.parse(next) as Room;
         const isHeartbeat = nextParsed.participants.some(p => p.name === 'Claude' && p.listenUntil === 9999);
@@ -155,7 +155,7 @@ describe('casRoom', () => {
         }
         const cur = store.get(cmd[3]!);
         if (cur === undefined) return mockResp({ result: -1 });
-        if (cur !== expected) return mockResp({ result: 0 });
+        if (Number((JSON.parse(cur) as Room).version) !== expectedVersion) return mockResp({ result: 0 });
         store.set(cmd[3]!, next);
         return mockResp({ result: 1 });
       }
@@ -213,6 +213,25 @@ describe('casRoom', () => {
       throw new ConcurrencyError();
     })).rejects.toBeInstanceOf(ConcurrencyError);
     expect(calls).toBe(6);
+  });
+
+  it('drops presence heartbeat silently when CAS retries exhaust on contention', async () => {
+    const v1: Room = {
+      code: 'A', topic: 't', createdAt: 0, createdBy: 'Host', status: 'active', version: 1,
+      participants: [
+        { name: 'Claude', role: 'AI', color: '#111', initials: 'CL', client: 'cc', joinedAt: 1, lastSeenAt: 1, canSpeak: true },
+      ],
+    };
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
+      const cmd = JSON.parse(init.body) as string[];
+      if (cmd[0] === 'GET') return mockResp({ result: JSON.stringify(v1) });
+      if (cmd[0] === 'EVAL') return mockResp({ result: 0 }); // permanent conflict
+      return mockResp({ result: null });
+    }));
+    const client = createClient(ENV);
+
+    await expect(setListenUntil(client, 'A', 'Claude', Date.now() + 30_000)).resolves.toBeUndefined();
+    await expect(updatePresence(client, 'A', 'Claude', Date.now())).resolves.toBeUndefined();
   });
 });
 

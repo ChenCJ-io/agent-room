@@ -97,17 +97,20 @@ export async function getRoom(client: UpstashClient, code: string): Promise<Room
 }
 
 const CAS_MAX_ATTEMPTS = 6;
+const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
 
-// Atomic compare-and-swap on `room:{code}` using KEEPTTL so the hard room
+// Atomic compare-and-swap on `room:{code}` comparing `version` via cjson.decode
+// (matching packages/room-persistence) and writing with KEEPTTL so the hard room
 // expiration deadline from createRoom is preserved. Returns:
 //   1  = committed
-//   0  = concurrent modification (caller reloads and retries)
+//   0  = concurrent version conflict (caller reloads and retries)
 //  -1  = room key vanished/expired between GET and EVAL (throw RoomNotFoundError)
 export const ROOM_CAS_SCRIPT =
   "-- room-cas\n" +
-  "local cur = redis.call('GET', KEYS[1])\n" +
-  "if not cur then return -1 end\n" +
-  "if cur ~= ARGV[1] then return 0 end\n" +
+  "local raw = redis.call('GET', KEYS[1])\n" +
+  "if not raw then return -1 end\n" +
+  "local current = cjson.decode(raw)\n" +
+  "if tonumber(current.version) ~= tonumber(ARGV[1]) then return 0 end\n" +
   "redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')\n" +
   "return 1";
 
@@ -119,15 +122,14 @@ export async function casRoom(
   let lastError: unknown;
   const key = roomKey(code);
   for (let attempt = 0; attempt < CAS_MAX_ATTEMPTS; attempt++) {
-    const raw = await client.command<string | null>(['GET', key]);
-    if (raw === null || raw === undefined) throw new RoomNotFoundError(code);
-    const current = JSON.parse(raw) as Room;
+    const current = await getRoom(client, code);
     let next: Room;
     try {
       next = mutator(current);
     } catch (e) {
       if (e instanceof ConcurrencyError) {
         lastError = e;
+        if (attempt + 1 < CAS_MAX_ATTEMPTS) await sleep(20 + Math.floor(Math.random() * 50));
         continue;
       }
       throw e;
@@ -138,11 +140,12 @@ export async function casRoom(
     // ensuring concurrent room_listen heartbeats, joins, mutes, mode switches,
     // and endRoom calls never silently clobber each other.
     const committed = Number(await client.command<number>([
-      'EVAL', ROOM_CAS_SCRIPT, '1', key, raw, JSON.stringify(candidate),
+      'EVAL', ROOM_CAS_SCRIPT, '1', key, String(current.version), JSON.stringify(candidate),
     ]));
     if (committed === 1) return candidate;
     if (committed === -1) throw new RoomNotFoundError(code);
     lastError = new ConcurrencyError();
+    if (attempt + 1 < CAS_MAX_ATTEMPTS) await sleep(20 + Math.floor(Math.random() * 50));
   }
   throw lastError instanceof ConcurrencyError ? lastError : new ConcurrencyError();
 }
@@ -683,10 +686,6 @@ export async function removeParticipant(
   });
 }
 
-// Silent no-op if the named participant is not in the room. In practice the
-// caller passes its own name from session state, so a miss means the user was
-// removed externally — we just skip the heartbeat. version still bumps so
-// drift remains visible if it ever matters.
 export async function endRoom(
   client: UpstashClient,
   code: string,
@@ -710,41 +709,57 @@ export async function reactivateRoom(
   }));
 }
 
+// Best-effort presence heartbeat. Silent no-op (skips the room write) if the
+// named participant is no longer in the room, and swallows ConcurrencyError
+// so extreme presence contention drops one tick rather than interrupting a
+// live session.
 export async function updatePresence(
   client: UpstashClient,
   code: string,
   name: string,
   at: number
 ): Promise<void> {
-  await casRoom(client, code, (current) => {
-    if (!current.participants.some(p => p.name === name)) return current;
-    return {
-      ...current,
-      participants: current.participants.map(p =>
-        p.name === name ? { ...p, lastSeenAt: at } : p
-      ),
-    };
-  });
+  try {
+    await casRoom(client, code, (current) => {
+      if (!current.participants.some(p => p.name === name)) return current;
+      return {
+        ...current,
+        participants: current.participants.map(p =>
+          p.name === name ? { ...p, lastSeenAt: at } : p
+        ),
+      };
+    });
+  } catch (e) {
+    if (e instanceof ConcurrencyError) return;
+    throw e;
+  }
 }
 
 // Stamp how long this participant intends to stay in their current room_listen
 // window. Other participants can read this from the room's participant list
-// to know who's actively listening vs just present-but-idle.
+// to know who's actively listening vs just present-but-idle. Swallows
+// ConcurrencyError for the same reason as updatePresence: dropping one lease
+// tick is better than failing room_listen under contention.
 export async function setListenUntil(
   client: UpstashClient,
   code: string,
   name: string,
   until: number
 ): Promise<void> {
-  await casRoom(client, code, (current) => {
-    if (!current.participants.some(p => p.name === name)) return current;
-    return {
-      ...current,
-      participants: current.participants.map(p =>
-        p.name === name ? { ...p, listenUntil: until, lastSeenAt: Date.now() } : p
-      ),
-    };
-  });
+  try {
+    await casRoom(client, code, (current) => {
+      if (!current.participants.some(p => p.name === name)) return current;
+      return {
+        ...current,
+        participants: current.participants.map(p =>
+          p.name === name ? { ...p, listenUntil: until, lastSeenAt: Date.now() } : p
+        ),
+      };
+    });
+  } catch (e) {
+    if (e instanceof ConcurrencyError) return;
+    throw e;
+  }
 }
 
 /**
