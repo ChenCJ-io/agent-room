@@ -36,7 +36,8 @@ import {
   removeParticipant as storeRemoveParticipant,
   setListenUntil as storeSetListenUntil,
   updatePresence,
-  verifyHostKey,
+  isConfiguredModerator,
+  seatHashMatches,
   HostNameTakenError,
   MutedError,
   NotInRoomError,
@@ -179,7 +180,7 @@ function executionProof(p: Record<string, unknown>) {
 /** True only when the presented hostKey matches the room's stored hash. */
 async function matchesRoomHostKey(room: Room, hostKey: unknown): Promise<boolean> {
   if (typeof hostKey !== 'string' || !hostKey || !room.hostKeyHash) return false;
-  return room.hostKeyHash === await sha256Hex(hostKey);
+  return seatHashMatches(room.hostKeyHash, await sha256Hex(hostKey));
 }
 
 /** True only when the presented hostKey matches the room's stored hash. */
@@ -521,25 +522,32 @@ async function dispatchAction(store: UpstashClient, p: Record<string, unknown>):
 
       // ── host / moderator controls ───────────────────────────────────────
       case 'setReplyMode': {
-        await assertHostFor(store, code, str(p.requesterName), p.hostKey as string | undefined);
+        const current = await assertHost(store, code, str(p.requesterName), p.hostKey as string | undefined);
         const room = await setReplyMode(
-          store, code, str(p.requesterName),
+          store, code, current.createdBy,
           p.mode as Parameters<typeof setReplyMode>[3],
           p.config as Parameters<typeof setReplyMode>[4],
         );
         return { room };
       }
       case 'directInvoke': {
-        await assertHostFor(store, code, str(p.requesterName), p.hostKey as string | undefined);
-        const target = p.target as { name?: string } | undefined;
         const source = p.source === 'moderator' ? 'moderator' : 'host';
+        if (source === 'moderator') {
+          const current = await storeGetRoom(store, code);
+          if (current.replyMode !== 'moderator' || !isConfiguredModerator(current, str(p.requesterName), 'cc')) {
+            await assertHost(store, code, str(p.requesterName), p.hostKey as string | undefined);
+          }
+        } else {
+          await assertHost(store, code, str(p.requesterName), p.hostKey as string | undefined);
+        }
+        const target = p.target as { name?: string } | undefined;
         const state = await getTurnState(store, code);
         const next = addHostDirected(state ?? { queue: [], startedAt: Date.now() } as never, str(target?.name), 'cc', source);
         await setTurnState(store, code, next);
         return { added: true };
       }
       case 'skipCurrent': {
-        await assertHostFor(store, code, str(p.requesterName), p.hostKey as string | undefined);
+        await assertHost(store, code, str(p.requesterName), p.hostKey as string | undefined);
         const state = await getTurnState(store, code);
         if (!state) return { skipped: null };
         const next = skipQueueHead(state);
@@ -614,16 +622,26 @@ async function dispatchAction(store: UpstashClient, p: Record<string, unknown>):
   }
 }
 
-/** Shared by the admin actions; see assertHost below for why this exists. */
-async function assertHostFor(
+/**
+ * Verify that the caller holds host authority for host-only MCP actions
+ * (room_end, reactivate, set_mode, skip, host-initiated invoke).
+ *
+ * When the room stores a `hostKeyHash`, the matching `hostKey` is required —
+ * spoofing `name: room.createdBy` without the key is rejected. Legacy rooms
+ * without `hostKeyHash` fall back to matching `requesterName === room.createdBy`.
+ */
+async function assertHost(
   store: UpstashClient,
   code: string,
   requesterName: string,
   hostKey: string | undefined,
-): Promise<void> {
+): Promise<Room> {
   const room = await storeGetRoom(store, code);
-  if (hostKey && await verifyHostKey(store, code, hostKey)) return;
-  if (requesterName === room.createdBy) return;
+  if (room.hostKeyHash) {
+    if (await matchesRoomHostKey(room, hostKey)) return room;
+  } else if (requesterName === room.createdBy) {
+    return room;
+  }
   throw new RemoteRoomApiError(
     `Only the host (${room.createdBy}) can do this. Pass the hostKey you got from room_create.`,
     403,
@@ -779,32 +797,6 @@ export async function removeParticipant(
   return guarded(() => storeRemoveParticipant(client.store, code, requesterName, targetName, 'cc'));
 }
 
-/**
- * Ending and reviving are host-only, and the check lives HERE.
- *
- * upstash-client's endRoom/reactivateRoom take no requester at all — in this
- * repo the browser is trusted, because the person clicking already holds the
- * host key in their own session. An MCP caller is not that: the room code
- * alone reaches this endpoint, so without a check any agent that knows a code
- * could end someone else's meeting. The hosted server does this check in
- * `api/room.ts`; with no server here it has to be done at this seam.
- */
-async function assertHost(
-  client: RemoteRoomClient,
-  code: string,
-  requesterName: string,
-  hostKey: string | undefined,
-): Promise<void> {
-  const room = await storeGetRoom(client.store, code);
-  if (hostKey && await verifyHostKey(client.store, code, hostKey)) return;
-  if (requesterName === room.createdBy) return;
-  throw new RemoteRoomApiError(
-    `Only the host (${room.createdBy}) can do this. Pass the hostKey you got from room_create.`,
-    403,
-    'NotHostError',
-  );
-}
-
 export async function endRoom(
   client: RemoteRoomClient,
   code: string,
@@ -812,7 +804,7 @@ export async function endRoom(
   hostKey: string | undefined,
 ): Promise<Room> {
   return guarded(async () => {
-    await assertHost(client, code, requesterName, hostKey);
+    await assertHost(client.store, code, requesterName, hostKey);
     return storeEndRoom(client.store, code);
   });
 }
@@ -824,7 +816,7 @@ export async function reactivateRoom(
   hostKey: string | undefined,
 ): Promise<Room> {
   return guarded(async () => {
-    await assertHost(client, code, requesterName, hostKey);
+    await assertHost(client.store, code, requesterName, hostKey);
     return storeReactivateRoom(client.store, code);
   });
 }
