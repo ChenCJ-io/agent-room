@@ -282,8 +282,8 @@ async function dispatchAction(store: UpstashClient, p: Record<string, unknown>):
           title: str(p.title),
           createdBy: str(p.requesterName),
           ...(p.id ? { id: str(p.id) } : {}),
-          ...(p.owner ? { owner: str(p.owner), ownerClient: 'cc' as const } : {}),
-          ...(p.verifier ? { verifier: str(p.verifier), verifierClient: 'cc' as const } : {}),
+          ...(p.owner ? { owner: str(p.owner), ...(p.ownerClient === 'web' || p.ownerClient === 'cc' ? { ownerClient: p.ownerClient } : {}) } : {}),
+          ...(p.verifier ? { verifier: str(p.verifier), ...(p.verifierClient === 'web' || p.verifierClient === 'cc' ? { verifierClient: p.verifierClient } : {}) } : {}),
           ...(p.dod ? { dod: str(p.dod) } : {}),
           ...(p.requirements !== undefined ? { requirements: p.requirements as Parameters<typeof createTask>[2]['requirements'] } : {}),
         }));

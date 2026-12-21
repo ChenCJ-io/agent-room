@@ -178,6 +178,7 @@ describe('hosted MCP endpoint', () => {
     // deployment, which is the point of stripping the hosted auth layer.
     expect(created.code).toMatch(/^[A-Z0-9]{3}-[A-Z0-9]{3}-[A-Z0-9]{3}$/);
     expect(typeof created.hostKey).toBe('string');
+    expect(typeof created.seatKey).toBe('string');
     const code = created.code as string;
 
     const joined = parsed(await mcp.callTool({
