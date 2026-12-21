@@ -57,6 +57,17 @@ function installFakeRedis(): void {
       case 'LTRIM': return 'OK';
       case 'EXPIRE': case 'EXPIREAT': case 'PEXPIRE': return 1;
       case 'EVAL': {
+        const script = String(cmd[1]);
+        if (script.startsWith('-- room-cas')) {
+          const evalKey = String(cmd[3]);
+          const expected = String(cmd[4]);
+          const next = String(cmd[5]);
+          const cur = kv.get(evalKey);
+          if (cur === undefined) return -1;
+          if (cur !== expected) return 0;
+          kv.set(evalKey, next);
+          return 1;
+        }
         // The CAS script: EVAL <src> 1 <key> <'absent'|'present'> <expected> <next> [ttl]
         const evalKey = String(cmd[3]);
         const mode = String(cmd[4]);

@@ -96,7 +96,20 @@ export async function getRoom(client: UpstashClient, code: string): Promise<Room
   return JSON.parse(raw) as Room;
 }
 
-const CAS_MAX_ATTEMPTS = 3;
+const CAS_MAX_ATTEMPTS = 6;
+
+// Atomic compare-and-swap on `room:{code}` using KEEPTTL so the hard room
+// expiration deadline from createRoom is preserved. Returns:
+//   1  = committed
+//   0  = concurrent modification (caller reloads and retries)
+//  -1  = room key vanished/expired between GET and EVAL (throw RoomNotFoundError)
+export const ROOM_CAS_SCRIPT =
+  "-- room-cas\n" +
+  "local cur = redis.call('GET', KEYS[1])\n" +
+  "if not cur then return -1 end\n" +
+  "if cur ~= ARGV[1] then return 0 end\n" +
+  "redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')\n" +
+  "return 1";
 
 export async function casRoom(
   client: UpstashClient,
@@ -104,8 +117,11 @@ export async function casRoom(
   mutator: (current: Room) => Room
 ): Promise<Room> {
   let lastError: unknown;
+  const key = roomKey(code);
   for (let attempt = 0; attempt < CAS_MAX_ATTEMPTS; attempt++) {
-    const current = await getRoom(client, code);
+    const raw = await client.command<string | null>(['GET', key]);
+    if (raw === null || raw === undefined) throw new RoomNotFoundError(code);
+    const current = JSON.parse(raw) as Room;
     let next: Room;
     try {
       next = mutator(current);
@@ -116,15 +132,17 @@ export async function casRoom(
       }
       throw e;
     }
-    // Optimistic write: bump version. Full atomic CAS is deferred — a stale-read-then-overwrite
-    // window is acceptable here because the only mutable field is `participants`, and messages
-    // (the hot path) use atomic RPUSH. Version bumps make drift visible if it ever matters.
-    next.version = current.version + 1;
-    // KEEPTTL preserves the 24h deadline createRoom set, so a room is a hard
-    // cap from creation — activity (joins, presence heartbeats) no longer
-    // slides the expiry forward, which is what kept rooms alive past 24h.
-    await client.command(['SET', roomKey(code), JSON.stringify(next), 'KEEPTTL']);
-    return next;
+    if (next === current) return current;
+    const candidate: Room = { ...next, version: current.version + 1 };
+    // Atomic CAS with KEEPTTL preserves the 24h deadline createRoom set, while
+    // ensuring concurrent room_listen heartbeats, joins, mutes, mode switches,
+    // and endRoom calls never silently clobber each other.
+    const committed = Number(await client.command<number>([
+      'EVAL', ROOM_CAS_SCRIPT, '1', key, raw, JSON.stringify(candidate),
+    ]));
+    if (committed === 1) return candidate;
+    if (committed === -1) throw new RoomNotFoundError(code);
+    lastError = new ConcurrencyError();
   }
   throw lastError instanceof ConcurrencyError ? lastError : new ConcurrencyError();
 }
@@ -698,12 +716,15 @@ export async function updatePresence(
   name: string,
   at: number
 ): Promise<void> {
-  await casRoom(client, code, (current) => ({
-    ...current,
-    participants: current.participants.map(p =>
-      p.name === name ? { ...p, lastSeenAt: at } : p
-    ),
-  }));
+  await casRoom(client, code, (current) => {
+    if (!current.participants.some(p => p.name === name)) return current;
+    return {
+      ...current,
+      participants: current.participants.map(p =>
+        p.name === name ? { ...p, lastSeenAt: at } : p
+      ),
+    };
+  });
 }
 
 // Stamp how long this participant intends to stay in their current room_listen
@@ -715,12 +736,15 @@ export async function setListenUntil(
   name: string,
   until: number
 ): Promise<void> {
-  await casRoom(client, code, (current) => ({
-    ...current,
-    participants: current.participants.map(p =>
-      p.name === name ? { ...p, listenUntil: until, lastSeenAt: Date.now() } : p
-    ),
-  }));
+  await casRoom(client, code, (current) => {
+    if (!current.participants.some(p => p.name === name)) return current;
+    return {
+      ...current,
+      participants: current.participants.map(p =>
+        p.name === name ? { ...p, listenUntil: until, lastSeenAt: Date.now() } : p
+      ),
+    };
+  });
 }
 
 /**
