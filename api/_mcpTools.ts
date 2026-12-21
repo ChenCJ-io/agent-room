@@ -845,7 +845,7 @@ export const CORE_TOOLS: ToolDef[] = [
   {
     name: 'room_create',
     description:
-      'Create a meeting room and join it as host. Returns the code, a shareable join URL, your cursor, and a hostKey (keep it — room_end and room_admin need it). Then start the room_listen loop.',
+      'Create a meeting room and join it as host. Returns the code, a shareable join URL, your cursor, a hostKey (keep it — room_end and room_admin need it), and a seatKey (keep it — room_task mutations need it). Then start the room_listen loop.',
     inputSchema: {
       type: 'object',
       required: ['topic', 'name'],
@@ -1428,7 +1428,7 @@ async function dispatch(
         joinedAt: Date.now(),
         lastSeenAt: Date.now(),
       };
-      await joinRoom(client, code, participant, { hostKey: created.hostKey });
+      const joined = await joinRoom(client, code, participant, { hostKey: created.hostKey });
       const createCursor = await roomCursor(client, code);
       return ok({
         code,
@@ -1437,8 +1437,9 @@ async function dispatch(
         cursor: createCursor,
         nextAction: nextListenAction(code, createCursor, a.name),
         hostKey: created.hostKey,
+        ...(joined.seatKey ? { seatKey: joined.seatKey, seatProof: SEAT_KEY_REQUIRED_NOTICE } : {}),
         roleBrief: roleBriefFor(a.role ?? ''),
-        hint: `Room created — share the joinUrl; keep the hostKey private. ${NEXT_LISTEN(code, createCursor)} ${listenWindowHint(harness)}`,
+        hint: `Room created — share the joinUrl; keep the hostKey and seatKey private. ${NEXT_LISTEN(code, createCursor)} ${listenWindowHint(harness)}`,
       });
     }
 
